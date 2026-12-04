@@ -1,0 +1,7 @@
+Package: nginx
+Status: install ok installed
+Version: 1.24.0-fixture
+Conffiles:
+ /etc/nginx/nginx.conf synthetichash
+Description: synthetic fixture package
+

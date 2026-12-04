@@ -1,0 +1,22 @@
+schema_version: 1
+id: mysql
+name: MySQL
+category: database
+service_names:
+- mysql
+- mysqld
+package_names:
+- mysql-server
+- mysql-server-*
+- mysql-community-server
+process_names:
+- mysqld
+default_configs:
+- /etc/mysql/my.cnf
+config_patterns:
+- /etc/mysql/conf.d/*.cnf
+- /etc/mysql/mysql.conf.d/*.cnf
+config_filenames:
+- my.cnf
+platforms:
+- linux

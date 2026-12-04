@@ -1,0 +1,19 @@
+schema_version: 1
+id: rabbitmq
+name: RabbitMQ
+category: middleware
+service_names:
+- rabbitmq-server
+package_names:
+- rabbitmq-server
+process_names:
+- beam.smp
+- rabbitmq-server
+default_configs:
+- /etc/rabbitmq/rabbitmq.conf
+config_patterns:
+- /etc/rabbitmq/conf.d/*.conf
+config_filenames:
+- rabbitmq.conf
+platforms:
+- linux

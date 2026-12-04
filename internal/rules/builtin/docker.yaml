@@ -1,0 +1,19 @@
+schema_version: 1
+id: docker
+name: Docker Engine
+category: container
+service_names:
+- docker
+package_names:
+- docker-ce
+- docker.io
+- docker-engine
+- moby-engine
+process_names:
+- dockerd
+default_configs:
+- /etc/docker/daemon.json
+config_filenames:
+- daemon.json
+platforms:
+- linux

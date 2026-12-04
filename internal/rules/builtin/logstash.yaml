@@ -1,0 +1,18 @@
+schema_version: 1
+id: logstash
+name: Logstash
+category: middleware
+service_names:
+- logstash
+package_names:
+- logstash
+process_names:
+- logstash
+default_configs:
+- /etc/logstash/logstash.yml
+config_patterns:
+- /etc/logstash/conf.d/*.conf
+config_filenames:
+- logstash.yml
+platforms:
+- linux

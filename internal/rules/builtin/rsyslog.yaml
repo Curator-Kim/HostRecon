@@ -1,0 +1,18 @@
+schema_version: 1
+id: rsyslog
+name: rsyslog
+category: system
+service_names:
+- rsyslog
+package_names:
+- rsyslog
+process_names:
+- rsyslogd
+default_configs:
+- /etc/rsyslog.conf
+config_patterns:
+- /etc/rsyslog.d/*.conf
+config_filenames:
+- rsyslog.conf
+platforms:
+- linux

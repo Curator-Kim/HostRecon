@@ -1,0 +1,24 @@
+schema_version: 1
+id: mariadb
+name: MariaDB
+category: database
+service_names:
+- mariadb
+- mysqld
+package_names:
+- mariadb-server
+- mariadb-server-*
+- MariaDB-server
+process_names:
+- mariadbd
+- mysqld
+default_configs:
+- /etc/my.cnf
+- /etc/mysql/mariadb.cnf
+config_patterns:
+- /etc/mysql/mariadb.conf.d/*.cnf
+- /etc/mysql/conf.d/*.cnf
+config_filenames:
+- mariadb.cnf
+platforms:
+- linux

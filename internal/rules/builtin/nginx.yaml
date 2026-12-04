@@ -1,0 +1,24 @@
+schema_version: 1
+id: nginx
+name: Nginx
+category: web_server
+service_names:
+- nginx
+package_names:
+- nginx
+- nginx-core
+- nginx-full
+- nginx-common
+process_names:
+- nginx
+default_configs:
+- /etc/nginx/nginx.conf
+- /usr/local/nginx/conf/nginx.conf
+- /opt/nginx/conf/nginx.conf
+config_patterns:
+- /etc/nginx/conf.d/*.conf
+- /etc/nginx/sites-enabled/*
+config_filenames:
+- nginx.conf
+platforms:
+- linux

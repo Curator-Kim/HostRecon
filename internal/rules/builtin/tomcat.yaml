@@ -1,0 +1,23 @@
+schema_version: 1
+id: tomcat
+name: Apache Tomcat
+category: web_server
+service_names:
+- tomcat
+- tomcat9
+- tomcat10
+package_names:
+- tomcat*
+process_names:
+- tomcat
+- catalina
+default_configs:
+- /etc/tomcat9/server.xml
+- /etc/tomcat10/server.xml
+config_patterns:
+- /etc/tomcat*/server.xml
+- /etc/tomcat*/Catalina/localhost/*.xml
+config_filenames:
+- server.xml
+platforms:
+- linux

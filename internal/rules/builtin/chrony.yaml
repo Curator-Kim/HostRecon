@@ -1,0 +1,20 @@
+schema_version: 1
+id: chrony
+name: chrony
+category: system
+service_names:
+- chronyd
+- chrony
+package_names:
+- chrony
+process_names:
+- chronyd
+default_configs:
+- /etc/chrony/chrony.conf
+- /etc/chrony.conf
+config_patterns:
+- /etc/chrony/conf.d/*.conf
+config_filenames:
+- chrony.conf
+platforms:
+- linux

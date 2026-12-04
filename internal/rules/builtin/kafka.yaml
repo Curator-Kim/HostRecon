@@ -1,0 +1,17 @@
+schema_version: 1
+id: kafka
+name: Apache Kafka
+category: middleware
+service_names:
+- kafka
+package_names:
+- kafka
+- kafka-*
+process_names:
+- kafka
+default_configs:
+- /opt/kafka/config/server.properties
+config_filenames:
+- server.properties
+platforms:
+- linux

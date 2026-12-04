@@ -1,0 +1,17 @@
+schema_version: 1
+id: containerd
+name: containerd
+category: container
+service_names:
+- containerd
+package_names:
+- containerd
+- containerd.io
+process_names:
+- containerd
+default_configs:
+- /etc/containerd/config.toml
+config_filenames:
+- config.toml
+platforms:
+- linux

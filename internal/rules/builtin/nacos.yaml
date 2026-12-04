@@ -1,0 +1,16 @@
+schema_version: 1
+id: nacos
+name: Nacos
+category: middleware
+service_names:
+- nacos
+package_names:
+- nacos
+process_names:
+- nacos
+default_configs:
+- /opt/nacos/conf/application.properties
+config_filenames:
+- application.properties
+platforms:
+- linux

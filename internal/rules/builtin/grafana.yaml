@@ -1,0 +1,21 @@
+schema_version: 1
+id: grafana
+name: Grafana
+category: middleware
+service_names:
+- grafana-server
+- grafana
+package_names:
+- grafana
+process_names:
+- grafana
+- grafana-server
+default_configs:
+- /etc/grafana/grafana.ini
+config_patterns:
+- /etc/grafana/provisioning/datasources/*.yaml
+- /etc/grafana/provisioning/dashboards/*.yaml
+config_filenames:
+- grafana.ini
+platforms:
+- linux

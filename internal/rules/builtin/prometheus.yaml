@@ -1,0 +1,18 @@
+schema_version: 1
+id: prometheus
+name: Prometheus
+category: middleware
+service_names:
+- prometheus
+package_names:
+- prometheus
+process_names:
+- prometheus
+default_configs:
+- /etc/prometheus/prometheus.yml
+config_patterns:
+- /etc/prometheus/*.yml
+config_filenames:
+- prometheus.yml
+platforms:
+- linux

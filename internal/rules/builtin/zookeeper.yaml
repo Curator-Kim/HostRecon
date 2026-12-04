@@ -1,0 +1,17 @@
+schema_version: 1
+id: zookeeper
+name: Apache ZooKeeper
+category: middleware
+service_names:
+- zookeeper
+package_names:
+- zookeeper
+- zookeeperd
+process_names:
+- zookeeper
+default_configs:
+- /opt/zookeeper/conf/zoo.cfg
+config_filenames:
+- zoo.cfg
+platforms:
+- linux

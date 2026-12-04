@@ -1,0 +1,16 @@
+schema_version: 1
+id: kibana
+name: Kibana
+category: middleware
+service_names:
+- kibana
+package_names:
+- kibana
+process_names:
+- kibana
+default_configs:
+- /etc/kibana/kibana.yml
+config_filenames:
+- kibana.yml
+platforms:
+- linux

@@ -1,0 +1,20 @@
+schema_version: 1
+id: samba
+name: Samba
+category: system
+service_names:
+- smbd
+- nmbd
+- samba
+package_names:
+- samba
+- samba-common
+process_names:
+- smbd
+- nmbd
+default_configs:
+- /etc/samba/smb.conf
+config_filenames:
+- smb.conf
+platforms:
+- linux

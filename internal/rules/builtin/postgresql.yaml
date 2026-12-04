@@ -1,0 +1,24 @@
+schema_version: 1
+id: postgresql
+name: PostgreSQL
+category: database
+service_names:
+- postgresql
+- postgresql@*
+package_names:
+- postgresql
+- postgresql-*
+- postgresql-server
+process_names:
+- postgres
+default_configs:
+- /etc/postgresql/16/main/postgresql.conf
+- /etc/postgresql/15/main/postgresql.conf
+config_patterns:
+- /etc/postgresql/*/main/postgresql.conf
+- /etc/postgresql/*/main/pg_hba.conf
+config_filenames:
+- postgresql.conf
+- pg_hba.conf
+platforms:
+- linux

@@ -1,0 +1,18 @@
+schema_version: 1
+id: haproxy
+name: HAProxy
+category: web_server
+service_names:
+- haproxy
+package_names:
+- haproxy
+process_names:
+- haproxy
+default_configs:
+- /etc/haproxy/haproxy.cfg
+config_patterns:
+- /etc/haproxy/conf.d/*.cfg
+config_filenames:
+- haproxy.cfg
+platforms:
+- linux

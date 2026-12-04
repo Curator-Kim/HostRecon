@@ -1,0 +1,23 @@
+schema_version: 1
+id: php-fpm
+name: PHP-FPM
+category: web_server
+service_names:
+- php-fpm
+- php8.2-fpm
+- php8.3-fpm
+package_names:
+- php*-fpm
+- php-fpm
+process_names:
+- php-fpm
+default_configs:
+- /etc/php/8.2/fpm/php-fpm.conf
+- /etc/php/8.3/fpm/php-fpm.conf
+config_patterns:
+- /etc/php/*/fpm/php-fpm.conf
+- /etc/php/*/fpm/pool.d/*.conf
+config_filenames:
+- php-fpm.conf
+platforms:
+- linux

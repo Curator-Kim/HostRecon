@@ -1,0 +1,18 @@
+schema_version: 1
+id: lighttpd
+name: Lighttpd
+category: web_server
+service_names:
+- lighttpd
+package_names:
+- lighttpd
+process_names:
+- lighttpd
+default_configs:
+- /etc/lighttpd/lighttpd.conf
+config_patterns:
+- /etc/lighttpd/conf-enabled/*.conf
+config_filenames:
+- lighttpd.conf
+platforms:
+- linux

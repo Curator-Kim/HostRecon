@@ -1,0 +1,20 @@
+schema_version: 1
+id: redis
+name: Redis
+category: database
+service_names:
+- redis
+- redis-server
+package_names:
+- redis
+- redis-server
+process_names:
+- redis-server
+default_configs:
+- /etc/redis/redis.conf
+config_patterns:
+- /etc/redis/*.conf
+config_filenames:
+- redis.conf
+platforms:
+- linux

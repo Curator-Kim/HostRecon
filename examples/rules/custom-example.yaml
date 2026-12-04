@@ -1,0 +1,14 @@
+schema_version: 1
+id: custom-example
+name: Custom Example Service
+category: system
+platforms: [linux]
+service_names: [custom-example]
+package_names: [custom-example, custom-example-*]
+process_names: [custom-example]
+default_configs:
+  - /etc/custom-example/custom.conf
+config_patterns:
+  - /etc/custom-example/conf.d/*.conf
+config_filenames:
+  - custom.conf

@@ -1,0 +1,16 @@
+schema_version: 1
+id: elasticsearch
+name: Elasticsearch
+category: middleware
+service_names:
+- elasticsearch
+package_names:
+- elasticsearch
+process_names:
+- elasticsearch
+default_configs:
+- /etc/elasticsearch/elasticsearch.yml
+config_filenames:
+- elasticsearch.yml
+platforms:
+- linux

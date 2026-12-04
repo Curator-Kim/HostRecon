@@ -1,0 +1,19 @@
+schema_version: 1
+id: supervisor
+name: Supervisor
+category: system
+service_names:
+- supervisor
+- supervisord
+package_names:
+- supervisor
+process_names:
+- supervisord
+default_configs:
+- /etc/supervisor/supervisord.conf
+config_patterns:
+- /etc/supervisor/conf.d/*.conf
+config_filenames:
+- supervisord.conf
+platforms:
+- linux

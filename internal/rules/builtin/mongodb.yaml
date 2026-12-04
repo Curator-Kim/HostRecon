@@ -1,0 +1,18 @@
+schema_version: 1
+id: mongodb
+name: MongoDB
+category: database
+service_names:
+- mongod
+package_names:
+- mongodb-org-server
+- mongodb-server
+- mongodb
+process_names:
+- mongod
+default_configs:
+- /etc/mongod.conf
+config_filenames:
+- mongod.conf
+platforms:
+- linux

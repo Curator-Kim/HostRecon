@@ -1,0 +1,20 @@
+schema_version: 1
+id: openssh
+name: OpenSSH Server
+category: system
+service_names:
+- ssh
+- sshd
+package_names:
+- openssh-server
+- openssh
+process_names:
+- sshd
+default_configs:
+- /etc/ssh/sshd_config
+config_patterns:
+- /etc/ssh/sshd_config.d/*.conf
+config_filenames:
+- sshd_config
+platforms:
+- linux

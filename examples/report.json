@@ -1,0 +1,83 @@
+{
+  "schema_version": "1.0",
+  "tool_version": "0.1.0",
+  "mode": "quick",
+  "complete": true,
+  "host": {
+    "os": "linux",
+    "distribution": "Synthetic Fixture Linux",
+    "distribution_version": "1.0",
+    "kernel": "6.0-synthetic",
+    "architecture": "amd64",
+    "hostname": "fixture-host"
+  },
+  "software": [
+    {
+      "instance_id": "nginx:default",
+      "rule_id": "nginx",
+      "name": "Nginx",
+      "category": "web_server",
+      "version": "1.24.0-synthetic",
+      "runtime_status": "running",
+      "executable": "/usr/sbin/nginx",
+      "service_names": [
+        "nginx.service"
+      ],
+      "package_names": [
+        "nginx"
+      ],
+      "config_files": [
+        {
+          "path": "/etc/nginx/nginx.conf",
+          "normalized_path": "/etc/nginx/nginx.conf",
+          "exists": true,
+          "readable": true,
+          "permissions": "0644",
+          "check_status": "ok",
+          "status": "active",
+          "confidence": 95,
+          "evidence": [
+            {
+              "type": "default_rule",
+              "rule_id": "nginx",
+              "source": "Nginx"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "unassociated_configs": [],
+  "coverage": {
+    "collectors": [
+      {
+        "name": "host",
+        "status": "completed"
+      },
+      {
+        "name": "services",
+        "status": "completed"
+      },
+      {
+        "name": "packages",
+        "status": "skipped",
+        "reason": "quick_mode"
+      },
+      {
+        "name": "rules",
+        "status": "completed"
+      },
+      {
+        "name": "scanner",
+        "status": "skipped",
+        "reason": "quick_mode"
+      },
+      {
+        "name": "discovery",
+        "status": "completed"
+      }
+    ],
+    "limits_hit": [],
+    "warnings": []
+  }
+}

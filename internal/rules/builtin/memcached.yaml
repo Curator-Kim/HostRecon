@@ -1,0 +1,16 @@
+schema_version: 1
+id: memcached
+name: Memcached
+category: database
+service_names:
+- memcached
+package_names:
+- memcached
+process_names:
+- memcached
+default_configs:
+- /etc/memcached.conf
+config_filenames:
+- memcached.conf
+platforms:
+- linux

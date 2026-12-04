@@ -1,0 +1,6 @@
+/dist/report*.json
+/report*.json
+*.test
+__pycache__/
+*.pyc
+/dist/

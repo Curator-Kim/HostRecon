@@ -1,0 +1,325 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/hostrecon/report-1.0.schema.json",
+  "title": "HostRecon report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tool_version",
+    "mode",
+    "complete",
+    "host",
+    "software",
+    "unassociated_configs",
+    "coverage"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "tool_version": {
+      "type": "string"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "quick",
+        "standard",
+        "deep"
+      ]
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "host": {
+      "$ref": "#/$defs/host"
+    },
+    "software": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/software_instance"
+      }
+    },
+    "unassociated_configs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/config_file"
+      }
+    },
+    "coverage": {
+      "$ref": "#/$defs/coverage"
+    }
+  },
+  "$defs": {
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "os",
+        "architecture"
+      ],
+      "properties": {
+        "os": {
+          "type": "string"
+        },
+        "distribution": {
+          "type": "string"
+        },
+        "distribution_version": {
+          "type": "string"
+        },
+        "kernel": {
+          "type": "string"
+        },
+        "architecture": {
+          "type": "string"
+        },
+        "hostname": {
+          "type": "string"
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "default_rule",
+            "config_pattern",
+            "package_conffile",
+            "package_installed",
+            "service_unit",
+            "process",
+            "directory_scan"
+          ]
+        },
+        "rule_id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "config_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "normalized_path",
+        "exists",
+        "readable",
+        "permissions",
+        "check_status",
+        "status",
+        "confidence",
+        "evidence"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "normalized_path": {
+          "type": "string"
+        },
+        "exists": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "readable": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "permissions": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-7]{4}$"
+        },
+        "check_status": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "not_found",
+            "permission_denied",
+            "wrong_type",
+            "symlink_skipped",
+            "out_of_scope",
+            "unchecked"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "referenced",
+            "installed",
+            "candidate",
+            "unknown"
+          ]
+        },
+        "confidence": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/evidence"
+          }
+        }
+      }
+    },
+    "software_instance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "instance_id",
+        "rule_id",
+        "name",
+        "category",
+        "version",
+        "runtime_status",
+        "executable",
+        "service_names",
+        "package_names",
+        "config_files"
+      ],
+      "properties": {
+        "instance_id": {
+          "type": "string"
+        },
+        "rule_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "web_server",
+            "database",
+            "middleware",
+            "system",
+            "container"
+          ]
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runtime_status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "installed",
+            "stopped",
+            "unknown"
+          ]
+        },
+        "executable": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "service_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "package_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "config_files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/config_file"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "collector_status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "status"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "skipped",
+            "degraded",
+            "failed"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "collectors",
+        "limits_hit",
+        "warnings"
+      ],
+      "properties": {
+        "collectors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/collector_status"
+          }
+        },
+        "limits_hit": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

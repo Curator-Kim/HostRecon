@@ -1,0 +1,22 @@
+schema_version: 1
+id: traefik
+name: Traefik
+category: web_server
+service_names:
+- traefik
+package_names:
+- traefik
+process_names:
+- traefik
+default_configs:
+- /etc/traefik/traefik.yml
+- /etc/traefik/traefik.yaml
+- /etc/traefik/traefik.toml
+config_patterns:
+- /etc/traefik/dynamic/*.yml
+config_filenames:
+- traefik.yml
+- traefik.yaml
+- traefik.toml
+platforms:
+- linux

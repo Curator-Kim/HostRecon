@@ -1,0 +1,16 @@
+schema_version: 1
+id: caddy
+name: Caddy
+category: web_server
+service_names:
+- caddy
+package_names:
+- caddy
+process_names:
+- caddy
+default_configs:
+- /etc/caddy/Caddyfile
+config_filenames:
+- Caddyfile
+platforms:
+- linux
