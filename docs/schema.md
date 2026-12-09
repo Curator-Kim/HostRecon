@@ -1,4 +1,4 @@
-# HostRecon JSON 报告 schema 1.0
+# HostRecon JSON 报告 schema 1.1
 
 机器可读 schema：[`docs/schema.json`](schema.json)。示例：[`examples/report.json`](../examples/report.json)（合成数据，不代表真实主机）。
 
@@ -6,13 +6,17 @@
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `schema_version` | string | 固定 `"1.0"` |
+| `schema_version` | string | 固定 `"1.1"` |
 | `tool_version` | string | HostRecon 版本 |
 | `mode` | string | `quick` / `standard` / `deep` |
 | `complete` | bool | 所选模式与范围是否完成；不代表发现主机全部配置 |
 | `host` | object | 基础主机信息；`--config-only` 时仅保留 OS/发行版/架构 |
 | `software` | array | 软件实例数组，按 `instance_id` 排序 |
+| `environment` | array | 当前进程环境变量；使用 `--no-env` 时为 `[]` |
 | `unassociated_configs` | array | 显式扫描目录中未关联到规则的配置候选 |
+| `excluded_paths` | array | 被扫描策略跳过的显式扫描目录内路径及原因 |
+| `sensitive_findings` | array | `--allow-sensitive` 提取的敏感配置值；默认 `[]` |
+| `sensitive_scan` | object | 敏感提取是否启用、读取文件数、finding 数与截断状态 |
 | `coverage` | object | 采集器状态、限制与警告 |
 
 ## 2. `host`
@@ -40,6 +44,7 @@
 | `service_names` | array | 否 | 实际匹配的运行单元名 |
 | `package_names` | array | 否 | 实际匹配的已安装包名 |
 | `config_files` | array | 否 | 配置候选，按路径排序 |
+| `environment` | array | 否 | 规则匹配进程的环境变量；敏感值默认 `null` |
 | `warnings` | array | 是 | 实例级警告 |
 
 不同规则即使共享同一路径也保持独立实例，例如 MySQL 与 MariaDB 的 `/etc/my.cnf`。
@@ -69,13 +74,52 @@
 | `source` | string | 可选，规则名、包名或授权目录 |
 | `note` | string | 可选，简短说明 |
 
-证据不包含配置正文、原始命令行、环境变量或秘密值。
+证据不包含配置正文、原始命令行、环境变量或秘密值。终端输出不展示 evidence；evidence 仅保留在 JSON 中。
+
+## 6.1 `environment[]`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `name` | string | 变量名 |
+| `value` | string/null | 变量值；敏感变量在未使用 `--reveal-env` 时为 `null` |
+| `source` | string | `self` 或 `pid:<pid>:<comm>` |
+| `sensitive` | boolean | 名称是否为敏感类 |
+| `truncated` | boolean | 值是否被长度上限截断 |
+
+## 6.2 `excluded_paths[]`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `path` | string | 被跳过的路径 |
+| `reason` | string | `hidden_file` / `hidden_directory` / `sensitive_file` / `excluded_directory` |
+
+## 6.3 `sensitive_findings[]`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `path` | string | 配置文件路径 |
+| `line` | integer | 行号 |
+| `kind` | string | `config_value` / `url_userinfo` / `private_key_block` |
+| `key` | string | 可选，敏感键名 |
+| `value` | string | 提取到的值（可能被截断） |
+| `truncated` | boolean | 是否被单值长度上限截断 |
+
+## 6.4 `sensitive_scan`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `enabled` | boolean | 是否使用 `--allow-sensitive` |
+| `files_scanned` | integer | 检查的候选文件数 |
+| `files_read` | integer | 实际读取的文件数 |
+| `findings` | integer | finding 数量 |
+| `truncated` | boolean | 是否存在值截断 |
+| `limit_reached` | boolean | 是否达到文件/数量上限 |
 
 ## 6. `coverage`
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `collectors[].name` | string | `host` / `services` / `packages` / `rules` / `scanner` / `discovery` |
+| `collectors[].name` | string | `host` / `services` / `packages` / `environment` / `rules` / `scanner` / `discovery` / `sensitive` |
 | `collectors[].status` | string | `completed` / `skipped` / `degraded` / `failed` |
 | `collectors[].reason` | string | 可选原因，如 `quick_mode`、`dpkg`、`budget_limit` |
 | `limits_hit` | array | 预算/模式限制标识 |

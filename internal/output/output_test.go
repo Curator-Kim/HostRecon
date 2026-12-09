@@ -19,10 +19,12 @@ func sampleReport() model.Report {
 		Mode:          model.ModeQuick,
 		Complete:      true,
 		Host:          model.HostInfo{OS: "linux", Distribution: "Fixture", Architecture: "amd64"},
+		Environment:   []model.EnvVariable{},
 		Software: []model.SoftwareInstance{{
 			InstanceID: "nginx:default", RuleID: "nginx", Name: "Nginx", Category: "web_server",
 			Version: ptr("1.24"), RuntimeStatus: model.RuntimeRunning, Executable: ptr("/usr/sbin/nginx"),
 			ServiceNames: []string{"nginx.service"}, PackageNames: []string{"nginx"},
+			Environment: []model.EnvVariable{},
 			ConfigFiles: []model.ConfigFile{{
 				Path: "/etc/nginx/nginx.conf", NormalizedPath: "/etc/nginx/nginx.conf",
 				Exists: ptr(true), Readable: ptr(true), Permissions: ptr("0644"), CheckStatus: "ok",
@@ -30,7 +32,8 @@ func sampleReport() model.Report {
 				Evidence: []model.Evidence{{Type: model.EvidenceDefaultRule, RuleID: "nginx"}},
 			}},
 		}},
-		Unassociated: []model.ConfigFile{},
+		Unassociated:      []model.ConfigFile{},
+		SensitiveFindings: []model.SensitiveFinding{},
 		Coverage: model.Coverage{
 			Collectors: []model.CollectorStatus{{Name: "host", Status: model.CollectorCompleted}},
 			LimitsHit:  []string{}, Warnings: []string{},
@@ -54,7 +57,7 @@ func TestWriteJSONValidAndStable(t *testing.T) {
 	if err := json.Unmarshal(a.Bytes(), &parsed); err != nil {
 		t.Fatalf("invalid JSON: %v\n%s", err, a.String())
 	}
-	if parsed["schema_version"] != "1.0" {
+	if parsed["schema_version"] != "1.1" {
 		t.Fatalf("schema=%v", parsed["schema_version"])
 	}
 	if !strings.Contains(a.String(), `"status":"active"`) {
@@ -63,13 +66,13 @@ func TestWriteJSONValidAndStable(t *testing.T) {
 }
 
 func TestWriteJSONUsesEmptyArrays(t *testing.T) {
-	r := model.Report{SchemaVersion: "1.0", ToolVersion: "x", Mode: "quick"}
+	r := model.Report{SchemaVersion: "1.1", ToolVersion: "x", Mode: "quick"}
 	var buf bytes.Buffer
 	if err := output.WriteJSON(&buf, r); err != nil {
 		t.Fatal(err)
 	}
 	s := buf.String()
-	for _, want := range []string{`"software":[]`, `"unassociated_configs":[]`, `"collectors":[]`, `"limits_hit":[]`, `"warnings":[]`} {
+	for _, want := range []string{`"environment":[]`, `"software":[]`, `"unassociated_configs":[]`, `"excluded_paths":[]`, `"sensitive_findings":[]`, `"collectors":[]`, `"limits_hit":[]`, `"warnings":[]`} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %s in %s", want, s)
 		}
@@ -82,10 +85,13 @@ func TestWriteTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := buf.String()
-	for _, want := range []string{"HostRecon 0.1.0", "COMPLETE", "[nginx] Nginx", "/etc/nginx/nginx.conf", "active", "evidence"} {
+	for _, want := range []string{"HostRecon 0.2.0", "COMPLETE", "[nginx] Nginx", "/etc/nginx/nginx.conf", "active"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q in %s", want, s)
 		}
+	}
+	if strings.Contains(s, "evidence") {
+		t.Fatalf("terminal output should not print evidence: %s", s)
 	}
 }
 
@@ -111,5 +117,46 @@ func TestConfigOnlyRemovesIdentityDetails(t *testing.T) {
 	}
 	if len(r.Software[0].ConfigFiles) != 1 {
 		t.Fatal("config lost")
+	}
+}
+
+func TestTerminalEnvironmentMasking(t *testing.T) {
+	r := sampleReport()
+	r.Environment = []model.EnvVariable{
+		{Name: "DB_PASSWORD", Source: "self", Sensitive: true},
+		{Name: "HOME", Value: ptr("/root"), Source: "self"},
+	}
+	r.Software[0].Environment = []model.EnvVariable{
+		{Name: "API_TOKEN", Source: "pid:42:nginx", Sensitive: true},
+	}
+	r.Excluded = []model.ExcludedPath{{Path: "/opt/app/.env", Reason: "hidden_file"}}
+	r.SensitiveScan = model.SensitiveScan{Enabled: true, FilesRead: 1, Findings: 1}
+	r.SensitiveFindings = []model.SensitiveFinding{{Path: "/etc/nginx/nginx.conf", Line: 2, Kind: "config_value", Key: "password", Value: "secret"}}
+	var buf bytes.Buffer
+	if err := output.WriteTerminal(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	s := buf.String()
+	for _, want := range []string{"Environment (2)", "<masked>", "/root", "Environment: nginx", "API_TOKEN", "Excluded paths", "hidden_file", "Sensitive findings"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("missing %q in %s", want, s)
+		}
+	}
+}
+
+func TestJSONEnvironmentAndSensitiveFields(t *testing.T) {
+	r := sampleReport()
+	r.Environment = []model.EnvVariable{{Name: "DB_PASSWORD", Source: "self", Sensitive: true}}
+	r.Excluded = []model.ExcludedPath{{Path: "/opt/app/.env", Reason: "hidden_file"}}
+	r.SensitiveScan = model.SensitiveScan{Enabled: true, FilesRead: 1, Findings: 1}
+	r.SensitiveFindings = []model.SensitiveFinding{{Path: "/etc/nginx/nginx.conf", Line: 1, Kind: "config_value", Key: "password", Value: "v"}}
+	var buf bytes.Buffer
+	if err := output.WriteJSON(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"environment":[{"name":"DB_PASSWORD","value":null,"source":"self","sensitive":true,"truncated":false}]`, `"excluded_paths":[{"path":"/opt/app/.env","reason":"hidden_file"}]`, `"sensitive_scan":{"enabled":true,"files_scanned":0,"files_read":1,"findings":1,"truncated":false,"limit_reached":false}`} {
+		if !strings.Contains(buf.String(), want) {
+			t.Fatalf("missing %s in %s", want, buf.String())
+		}
 	}
 }

@@ -24,7 +24,8 @@ CLI 参数/范围校验
 | `internal/model` | JSON 1.0 数据模型、状态常量、Scope、Budget、错误分类 |
 | `internal/rules` | 内嵌/外部 YAML 加载、严格校验、匹配辅助 |
 | `internal/collector` | 主机、systemd/进程、dpkg/RPM 元数据 |
-| `internal/fsutil` | fixture 根映射、范围/符号链接检查、受限遍历、glob |
+| `internal/fsutil` | fixture 根映射、范围/符号链接检查、受限遍历、隐藏文件策略、glob |
+| `internal/secret` | 显式启用的配置敏感值提取与长度/数量限制 |
 | `internal/discovery` | 候选收集、并发路径检查、证据合并、状态/置信度 |
 | `internal/output` | 稳定 JSON、终端报告 |
 | `internal/testutil` | 隔离 fixture 构造 |
@@ -58,6 +59,7 @@ CLI 参数/范围校验
 - `config_pattern`：受限 glob 命中。
 - `package_conffile`：匹配软件的包登记 conffile。
 - `directory_scan`：显式扫描目录中的配置候选。
+- `excluded_paths` 记录显式扫描目录内因隐藏文件策略或敏感文件名被跳过的路径。
 - 服务/进程证据在当前模型中驱动实例 `runtime_status`；不把完整命令行写入证据。
 
 状态规则：
@@ -70,7 +72,14 @@ CLI 参数/范围校验
 - 同一路径在多个规则实例中出现时保留关联并生成歧义警告，例如 MySQL/MariaDB 共用 `/etc/my.cnf`。
 - 大列表 JSON 使用逐项流式编码，避免在内存中构造完整文档副本。
 
-## 6. 降级
+## 6. 可选数据采集
+
+- 环境变量采集默认开启：当前进程环境 + 规则匹配进程的 `/proc/<pid>/environ`；敏感变量默认值为 `null`，`--reveal-env` 后才输出明文，`--no-env` 关闭。
+- 隐藏文件发现默认开启：仅影响 `--scan-dir` 遍历，允许 `.env`、`.hidden.conf` 等配置候选；凭证、私钥、备份、数据库、日志仍排除，`--no-hidden` 关闭。
+- `--allow-sensitive`：只读取已发现且 `check_status=ok`、`readable=true` 的配置候选；最多 2,000 文件、单文件 256 KiB、单值 1,024 字节、500 findings。实现见 `internal/secret`。
+- 敏感提取不跟随符号链接，不读取设备/FIFO，不扩大扫描范围。
+
+## 7. 降级
 
 - 无 systemd：使用 `/proc` 进程身份。
 - 无 `/proc`：记录 `process metadata unavailable`，规则/目录仍运行。
@@ -79,17 +88,18 @@ CLI 参数/范围校验
 - 超时/预算：停止新增工作，输出有效部分报告。
 - 外部规则错误：退出码 2，不扫描主机。
 
-## 7. 退出码
+## 8. 退出码
 
 `0` 完成；`1` 致命；`2` 参数/规则非法；`3` 部分完成。部分完成仍输出有效 JSON/终端报告。
 
-## 8. 测试策略
+## 9. 测试策略
 
 - 每条规则至少一个正向和一个负向 fixture。
 - 权限、符号链接循环/越界、FIFO、深度、预算、超时、取消。
 - dpkg/RPM fixture、无包管理器降级。
 - MySQL/MariaDB 同路径不合并。
 - 运行/未运行、包已装未运行、示例配置残留。
-- 模拟秘密标记不得出现在 stdout/stderr/JSON。
+- 默认运行时模拟秘密标记不得出现在 stdout/stderr/JSON；仅 `--allow-sensitive` / `--reveal-env` 显式启用后允许输出。
+- 终端不得打印 evidence。
 - JSON 可解析且重复运行稳定。
 - 集成测试构建真实二进制并执行限定目录扫描。

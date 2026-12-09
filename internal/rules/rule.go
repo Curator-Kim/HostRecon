@@ -47,7 +47,7 @@ var (
 	servicePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+@:* -]*$`)
 	processPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+@:-]*$`)
 	pkgPattern     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+*@:-]*$`)
-	filenamePatt   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+*@:-]*$`)
+	filenamePatt   = regexp.MustCompile(`^[A-Za-z0-9.][A-Za-z0-9._+*@:-]*$`)
 )
 
 // Validate checks a rule and normalizes list values.
@@ -136,7 +136,7 @@ func (r *Rule) Validate() error {
 		if len(f) > 255 || fsutil.HasControl(f) || strings.ContainsAny(f, "/\\") || f == "." || f == ".." || !filenamePatt.MatchString(f) || strings.Contains(f, "**") {
 			return fmt.Errorf("invalid config_filenames entry %q", f)
 		}
-		if fsutil.IsSensitiveFile(f) {
+		if fsutil.IsSensitiveFileForScan(f, true) {
 			return fmt.Errorf("config_filenames %q looks sensitive", f)
 		}
 	}

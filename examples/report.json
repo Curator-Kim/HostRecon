@@ -1,6 +1,6 @@
 {
-  "schema_version": "1.0",
-  "tool_version": "0.1.0",
+  "schema_version": "1.1",
+  "tool_version": "0.2.0",
   "mode": "quick",
   "complete": true,
   "host": {
@@ -44,7 +44,8 @@
             }
           ]
         }
-      ]
+      ],
+      "environment": []
     }
   ],
   "unassociated_configs": [],
@@ -57,6 +58,11 @@
       {
         "name": "services",
         "status": "completed"
+      },
+      {
+        "name": "environment",
+        "status": "skipped",
+        "reason": "not_requested"
       },
       {
         "name": "packages",
@@ -75,9 +81,25 @@
       {
         "name": "discovery",
         "status": "completed"
+      },
+      {
+        "name": "sensitive",
+        "status": "skipped",
+        "reason": "not_requested"
       }
     ],
     "limits_hit": [],
     "warnings": []
-  }
+  },
+  "environment": [],
+  "sensitive_findings": [],
+  "sensitive_scan": {
+    "enabled": false,
+    "files_scanned": 0,
+    "files_read": 0,
+    "findings": 0,
+    "truncated": false,
+    "limit_reached": false
+  },
+  "excluded_paths": []
 }

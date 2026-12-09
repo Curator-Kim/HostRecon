@@ -56,7 +56,7 @@ func TestBinaryCLIAndScopedScan(t *testing.T) {
 	}
 
 	code, out, errOut := run("--version")
-	if code != 0 || !strings.Contains(out, "hostrecon 0.1.0") {
+	if code != 0 || !strings.Contains(out, "hostrecon 0.2.0") {
 		t.Fatalf("version code=%d out=%q err=%q", code, out, errOut)
 	}
 	code, out, errOut = run("--validate-rules")
@@ -104,5 +104,116 @@ func TestBinaryCLIAndScopedScan(t *testing.T) {
 	}
 	if strings.Contains(out, "SECRET_MARKER") || strings.Contains(errOut, "SECRET_MARKER") {
 		t.Fatal("secret marker leaked")
+	}
+}
+
+func TestNewOptInFeatures(t *testing.T) {
+	bin := buildBinary(t)
+	run := func(args ...string) (int, string, string) {
+		cmd := exec.Command(bin, args...)
+		var out, errOut bytes.Buffer
+		cmd.Stdout = &out
+		cmd.Stderr = &errOut
+		err := cmd.Run()
+		code := 0
+		if err != nil {
+			if exitErr, ok := err.(*exec.ExitError); ok {
+				code = exitErr.ExitCode()
+			} else {
+				t.Fatalf("run %v: %v", args, err)
+			}
+		}
+		return code, out.String(), errOut.String()
+	}
+
+	root := t.TempDir()
+	appDir := filepath.Join(root, "opt", "app")
+	if err := os.MkdirAll(appDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"nginx.conf":   "server {}\npassword = \"integration-secret\"\n",
+		".env":         "DB_PASSWORD=hidden-secret\n",
+		".hidden.conf": "hidden = 1\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(appDir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Default run: hidden files are discovered by default, but secret values
+	// are not read without --allow-sensitive.
+	code, out, _ := run("--mode", "standard", "--format", "json", "--scan-dir", appDir, "--target", "nginx")
+	if code != 0 && code != 3 {
+		t.Fatalf("default run code=%d", code)
+	}
+	for _, marker := range []string{"integration-secret", "hidden-secret"} {
+		if strings.Contains(out, marker) {
+			t.Fatalf("secret %q leaked by default", marker)
+		}
+	}
+	var offReport struct {
+		Unassociated []struct {
+			Path string `json:"path"`
+		} `json:"unassociated_configs"`
+	}
+	if err := json.Unmarshal([]byte(out), &offReport); err != nil {
+		t.Fatalf("default JSON: %v", err)
+	}
+	foundDefaultHidden := false
+	for _, cfg := range offReport.Unassociated {
+		if strings.HasSuffix(cfg.Path, ".hidden.conf") {
+			foundDefaultHidden = true
+		}
+	}
+	if !foundDefaultHidden {
+		t.Fatalf("hidden file not discovered by default: %#v", offReport.Unassociated)
+	}
+
+	// Opt-in run: hidden dotfiles discovered and sensitive values emitted.
+	code, out, errOut := run("--mode", "standard", "--format", "json", "--scan-dir", appDir, "--hidden", "--allow-sensitive", "--target", "nginx")
+	if code != 0 && code != 3 {
+		t.Fatalf("opt-in run code=%d err=%q", code, errOut)
+	}
+	if !strings.Contains(out, "integration-secret") {
+		t.Fatalf("sensitive value missing with --allow-sensitive: %s", out)
+	}
+	var onReport struct {
+		Unassociated []struct {
+			Path string `json:"path"`
+		} `json:"unassociated_configs"`
+	}
+	if err := json.Unmarshal([]byte(out), &onReport); err != nil {
+		t.Fatalf("opt-in JSON: %v", err)
+	}
+	foundHidden := false
+	for _, cfg := range onReport.Unassociated {
+		if strings.HasSuffix(cfg.Path, ".hidden.conf") {
+			foundHidden = true
+		}
+	}
+	if !foundHidden {
+		t.Fatalf("hidden file missing with --hidden: %#v", onReport.Unassociated)
+	}
+	var report struct {
+		SensitiveScan struct {
+			Enabled bool `json:"enabled"`
+		} `json:"sensitive_scan"`
+		SensitiveFindings []struct {
+			Path string `json:"path"`
+		} `json:"sensitive_findings"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatal(err)
+	}
+	if !report.SensitiveScan.Enabled || len(report.SensitiveFindings) == 0 {
+		t.Fatalf("sensitive report missing: %s", out)
+	}
+
+	// --reveal-env with --no-env is invalid.
+	code, _, _ = run("--no-env", "--reveal-env")
+	if code != 2 {
+		t.Fatalf("reveal-env with no-env code=%d", code)
 	}
 }

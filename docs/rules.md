@@ -70,8 +70,14 @@ config_filenames:
 - 拒绝 `/`、`/proc`、`/sys`、`/dev`、`/run`、`/boot`、`/home`、`/root`、`/var/lib`、`/var/log`、`/var/cache` 等。
 - 扫描深度 1–64，默认 4。
 - 不跟随符号链接、不跨挂载点、不打开文件内容。
-- 跳过 `.ssh`、`.gnupg`、`.git`、备份、缓存、密钥、证书、数据库、日志等名称。
+- 默认纳入 `.env`、`.hidden.conf` 等 dotfile 配置候选；`--no-hidden` 可关闭。
+- 即使启用 `--hidden`，仍跳过 `.ssh`、`.gnupg`、`.git`、`.aws`、`.kube`、`.config`、备份、缓存、密钥、证书、数据库、日志等名称。
+- 被跳过的路径写入 JSON `excluded_paths`，原因包括 `hidden_file`、`hidden_directory`、`sensitive_file`、`excluded_directory`。
 - 候选白名单为常见服务配置扩展名/文件名（`.conf`、`.cfg`、`.ini`、`.yaml`、`.yml`、`.toml`、`.properties`、`.xml`、`.json`、`Caddyfile` 等）。
+
+## 5.1 可选内容提取
+
+`--allow-sensitive` 仅作用于已发现、可读的普通配置文件，提取 key/password/token 类字段、URL 内嵌凭据和私钥块起始行。限制：2,000 文件、单文件 256 KiB、单值 1,024 字节、500 findings。**默认关闭**；报告中 `sensitive_findings` 与 `sensitive_scan` 记录结果和限制状态。
 
 ## 6. 内置规则清单（30）
 

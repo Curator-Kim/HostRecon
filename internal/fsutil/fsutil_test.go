@@ -201,3 +201,24 @@ func TestSensitiveAndConfigNames(t *testing.T) {
 	}
 	_ = filepath.Separator
 }
+
+func TestHiddenScanHelpers(t *testing.T) {
+	if fsutil.ConfigNameMatcherForScan(".env", false) {
+		t.Fatal("hidden .env allowed without opt-in")
+	}
+	if !fsutil.ConfigNameMatcherForScan(".env", true) {
+		t.Fatal("hidden .env not allowed with opt-in")
+	}
+	if !fsutil.ConfigNameMatcherForScan(".hidden.conf", true) {
+		t.Fatal("hidden conf not allowed with opt-in")
+	}
+	if fsutil.ConfigNameMatcherForScan("server.key", true) {
+		t.Fatal("private key allowed")
+	}
+	if fsutil.ConfigNameMatcherForScan(".git-credentials", true) {
+		t.Fatal("git credentials allowed")
+	}
+	if !fsutil.IsHiddenName(".env") || fsutil.IsHiddenName("nginx.conf") {
+		t.Fatal("hidden name detection wrong")
+	}
+}

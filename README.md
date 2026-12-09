@@ -10,10 +10,13 @@ HostRecon 是一个面向**获得明确授权的 Linux 主机**的离线、只�
 
 本仓库已实现 PLAN.md 中 P0–P7 的 MVP 范围：
 
-- Go CLI：`hostrecon`，版本 `0.1.0`，JSON schema `1.0`。
+- Go CLI：`hostrecon`，版本 `0.2.0`，JSON schema `1.1`。
 - Linux amd64/arm64 交叉构建脚本与本地 amd64 实际执行验证。
 - 30 条内嵌 YAML 软件规则，支持外部规则目录、严格校验与显式 ID 覆盖。
 - Linux 主机信息、systemd 运行单元、`/proc` 进程身份、dpkg/RPM 包元数据采集。
+- 默认环境变量采集（敏感值默认掩码，可用 `--no-env` 关闭）。
+- 默认隐藏配置候选发现（可用 `--no-hidden` 关闭）。
+- 可选敏感配置值提取（`--allow-sensitive`，仅 key/password/token 类字段，受限长度与数量）。
 - 显式 `--scan-dir` 限定目录扫描、深度/条目/超时预算、符号链接和特殊文件防护。
 - 终端与 JSON 输出、覆盖范围、限制与降级状态、退出码。
 - 单元测试、规则正/负 fixture 测试、集成测试、race 检测、示例报告与文档。
@@ -26,8 +29,8 @@ HostRecon 的设计优先级是：**安全边界、可解释性、证据可追�
 
 - 只读：只创建用户指定位置的报告文件。
 - 离线：运行时不发起网络请求，不启动监听端口。
-- 不读取配置正文、日志正文、数据库内容、完整进程命令行或环境变量。
-- 不采集密码、令牌、私钥、认证材料、用户私人文件。
+- 默认不读取配置正文、日志正文、数据库内容或完整进程命令行；环境变量默认采集，敏感值默认掩码。
+- 默认不读取配置正文；`--allow-sensitive` 显式开启后仅提取受限的敏感字段。
 - 不跟随最终符号链接；父目录符号链接解析后若越出授权根则跳过。
 - 不跨越挂载点，不阻塞于 FIFO、设备、socket 等特殊文件。
 - 不默认递归扫描 `/`、`/etc` 或用户目录；额外目录必须通过 `--scan-dir` 显式授权。
@@ -113,6 +116,12 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=vendor -trimpath -buildvcs=f
 | `--list-rules` | false | 列出成功加载的规则后退出 |
 | `--validate-rules` | false | 仅校验规则后退出，不扫描主机 |
 | `--no-hostname` | false | 不采集和输出主机名 |
+| `--collect-env` | true | 采集 HostRecon 与规则匹配进程的环境变量；敏感值默认输出为 `null` |
+| `--no-env` | false | 关闭默认环境变量采集 |
+| `--reveal-env` | false | 输出敏感环境变量明文；`--no-env` 时非法 |
+| `--hidden` | true | 在 `--scan-dir` 中纳入隐藏 dotfile 配置候选 |
+| `--no-hidden` | false | 关闭默认隐藏文件发现 |
+| `--allow-sensitive` | false | 从已发现配置文件中提取 key/password/token 类值 |
 | `--version` | false | 显示版本 |
 | `-h, --help` | false | 显示帮助 |
 
@@ -129,10 +138,42 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=vendor -trimpath -buildvcs=f
 ## 7. 输出
 
 - stdout 只输出所选报告，诊断信息写入 stderr，确保 JSON 可直接解析。
-- JSON schema 版本为 `1.0`，字段使用 snake_case。
+- JSON schema 版本为 `1.1`，字段使用 snake_case。
+- 终端输出不再打印逐路径 evidence；证据仍保留在 JSON 中供程序处理。
 - 未知版本为 `null`；不可判断的可读性为 `null`；不存在与权限不足通过 `check_status` 区分。
-- 终端输出按软件实例分组展示路径、状态、置信度、权限和证据。
+- 终端输出按软件实例分组展示路径、状态、置信度与权限，不打印 evidence。
 - 完整契约见 [docs/schema.md](docs/schema.md) 与 [docs/schema.json](docs/schema.json)。
+
+## 7.1 可选采集与敏感数据
+
+环境变量与隐藏配置候选默认开启；配置敏感值仍需显式开启：
+
+```bash
+# 默认即采集环境变量；敏感值默认掩码为 null
+hostrecon --format json
+
+# 关闭环境变量采集
+hostrecon --no-env --format json
+
+# 环境变量明文（高风险，确认输出位置受控）
+hostrecon --reveal-env -o env-report.json
+
+# 默认隐藏配置候选会随 --scan-dir 一起发现；--no-hidden 关闭
+hostrecon --mode standard --scan-dir /opt/approved-app --format json
+hostrecon --mode standard --scan-dir /opt/approved-app --no-hidden --format json
+
+# 提取配置中的敏感值（key/password/token 等）
+hostrecon --mode standard --scan-dir /opt/approved-app --allow-sensitive -o sensitive.json
+```
+
+边界：
+
+- 环境变量采集读取当前进程环境及规则匹配进程的 `/proc/<pid>/environ`，不读取完整命令行。
+- 敏感环境变量（名称含 password/token/secret/key 等）默认输出 `value: null`；`--reveal-env` 才会输出明文。
+- 隐藏文件发现仅影响显式 `--scan-dir`；凭证、私钥、备份、数据库、日志文件仍被排除。
+- `--allow-sensitive` 最多读取 2,000 个已发现文件，单文件 256 KiB，单值 1,024 字节，总计 500 条 finding；超限在 `coverage.limits_hit` 标记。
+- 敏感值只写入用户指定的报告输出；请将报告视为高敏感数据并限制访问。
+- 跳过的隐藏/敏感路径记录在 JSON 的 `excluded_paths` 中，便于确认覆盖范围。
 
 证据强度（启发式，不是概率）：
 
@@ -195,7 +236,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=vendor -trimpath -buildvcs=f
 
 ## 13. 版本
 
-- HostRecon: `0.1.0`
-- JSON schema: `1.0`
+- HostRecon: `0.2.0`
+- JSON schema: `1.1`
 - 规则 schema: `1`
 - 开发验证 Go: `1.26.7 linux/amd64`

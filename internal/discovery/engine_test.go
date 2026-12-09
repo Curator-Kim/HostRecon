@@ -12,6 +12,7 @@ import (
 	"hostrecon/internal/discovery"
 	"hostrecon/internal/model"
 	"hostrecon/internal/rules"
+	"hostrecon/internal/secret"
 	"hostrecon/internal/testutil"
 )
 
@@ -327,3 +328,91 @@ func TestConfigPatternScopeAndExpansion(t *testing.T) {
 		t.Fatalf("out-of-scope pattern expanded: %#v", res.Software)
 	}
 }
+
+func TestHiddenFilesDisabledAndEnabled(t *testing.T) {
+	rule := oneRule(t, "nginx")
+	root := testutil.Root(t)
+	testutil.WriteFile(t, root, "/opt/app/.env", "DB_PASSWORD=hidden-secret\n")
+	testutil.WriteFile(t, root, "/opt/app/.hidden.conf", "x\n")
+	testutil.WriteFile(t, root, "/opt/app/nginx.conf", "x\n")
+
+	normal := runEngine(t, root, []rules.Rule{rule}, model.Scope{
+		Mode: model.ModeStandard, ScanEnabled: true, ScanDirs: []string{"/opt/app"}, Depth: 4,
+	}, discovery.Input{})
+	for _, cfg := range normal.Unassociated {
+		if strings.HasPrefix(filepath.Base(cfg.Path), ".") {
+			t.Fatalf("hidden file discovered without opt-in: %s", cfg.Path)
+		}
+	}
+
+	hidden := runEngine(t, root, []rules.Rule{rule}, model.Scope{
+		Mode: model.ModeStandard, ScanEnabled: true, ScanDirs: []string{"/opt/app"}, Depth: 4, HiddenFiles: true,
+	}, discovery.Input{})
+	foundDotEnv := false
+	foundHiddenConf := false
+	for _, cfg := range hidden.Unassociated {
+		switch filepath.Base(cfg.Path) {
+		case ".env":
+			foundDotEnv = true
+		case ".hidden.conf":
+			foundHiddenConf = true
+		}
+	}
+	if !foundDotEnv || !foundHiddenConf {
+		t.Fatalf("hidden candidates missing: %#v", hidden.Unassociated)
+	}
+}
+
+func TestSensitiveExtractionOptIn(t *testing.T) {
+	rule := oneRule(t, "nginx")
+	root := testutil.Root(t)
+	testutil.WriteFile(t, root, "/etc/nginx/nginx.conf", "db_password = \"top-secret\"\napi_token: abc123\nuser = alice\n")
+
+	off := runEngine(t, root, []rules.Rule{rule}, model.Scope{Mode: model.ModeQuick}, discovery.Input{})
+	if off.SensitiveRun.Enabled || len(off.Sensitive) != 0 {
+		t.Fatalf("sensitive extraction ran without opt-in: %#v", off.SensitiveRun)
+	}
+
+	on := runEngine(t, root, []rules.Rule{rule}, model.Scope{Mode: model.ModeQuick, AllowSensitive: true}, discovery.Input{})
+	engOpts := secret.DefaultOptions()
+	_ = engOpts
+	if !on.SensitiveRun.Enabled || on.SensitiveRun.FilesRead != 1 || len(on.Sensitive) < 2 {
+		t.Fatalf("sensitive extraction failed: %#v %#v", on.SensitiveRun, on.Sensitive)
+	}
+	values := map[string]string{}
+	for _, f := range on.Sensitive {
+		values[f.Key] = f.Value
+	}
+	if values["db_password"] != "top-secret" || values["api_token"] != "abc123" {
+		t.Fatalf("findings=%#v", on.Sensitive)
+	}
+	for _, f := range on.Sensitive {
+		if f.Key == "user" {
+			t.Fatalf("non-sensitive value extracted: %#v", f)
+		}
+	}
+}
+
+func TestEnvironmentAssociation(t *testing.T) {
+	rule := oneRule(t, "nginx")
+	root := testutil.Root(t)
+	testutil.WriteFile(t, root, "/etc/nginx/nginx.conf", "x\n")
+	res := runEngine(t, root, []rules.Rule{rule}, model.Scope{Mode: model.ModeQuick}, discovery.Input{
+		Environment: []collector.EnvVariable{
+			{Name: "PATH", Value: strPtr("/usr/bin"), Source: "self"},
+			{Name: "DB_PASSWORD", Source: "pid:42:nginx", Sensitive: true},
+		},
+	})
+	if len(res.Environment) != 1 || res.Environment[0].Name != "PATH" {
+		t.Fatalf("self env=%#v", res.Environment)
+	}
+	sw := findSoftware(res, "nginx")
+	if sw == nil || len(sw.Environment) != 1 || sw.Environment[0].Name != "DB_PASSWORD" {
+		t.Fatalf("instance env=%#v", sw)
+	}
+	if sw.Environment[0].Value != nil {
+		t.Fatal("masked env leaked value")
+	}
+}
+
+func strPtr(s string) *string { return &s }

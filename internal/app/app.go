@@ -20,6 +20,7 @@ import (
 	"hostrecon/internal/output"
 	linuxplatform "hostrecon/internal/platform/linux"
 	"hostrecon/internal/rules"
+	"hostrecon/internal/secret"
 )
 
 // Options provides injectable process boundaries for tests.
@@ -78,6 +79,12 @@ func Run(parent context.Context, args []string, opts Options) int {
 	listRules := fs.Bool("list-rules", false, "list successfully loaded rules and exit")
 	validateRules := fs.Bool("validate-rules", false, "validate rules and exit without scanning")
 	noHostname := fs.Bool("no-hostname", false, "do not collect or output hostname")
+	collectEnv := fs.Bool("collect-env", true, "collect environment variables from HostRecon and rule-matched processes (default true; secret values masked)")
+	noEnv := fs.Bool("no-env", false, "disable default environment variable collection")
+	revealEnv := fs.Bool("reveal-env", false, "emit sensitive environment values in clear text")
+	hiddenFiles := fs.Bool("hidden", true, "include hidden dotfile configuration candidates in --scan-dir walks (default true)")
+	noHidden := fs.Bool("no-hidden", false, "disable default hidden-file discovery")
+	allowSensitive := fs.Bool("allow-sensitive", false, "extract secret-like values (keys, passwords, tokens) from discovered config files")
 	showVersion := fs.Bool("version", false, "show version")
 	allowOverride := fs.Bool("allow-rule-override", false, "allow external rules to replace built-in IDs")
 	fs.Usage = func() {}
@@ -123,15 +130,18 @@ func Run(parent context.Context, args []string, opts Options) int {
 	}
 
 	scope, err := buildScope(model.Scope{
-		Mode:       *mode,
-		Root:       opts.Root,
-		ScanDirs:   []string(scanDirs),
-		Depth:      *depth,
-		MaxFiles:   *maxFiles,
-		Workers:    *workers,
-		Timeout:    *timeout,
-		NoHostname: *noHostname,
-		ConfigOnly: *configOnly,
+		Mode:           *mode,
+		Root:           opts.Root,
+		ScanDirs:       []string(scanDirs),
+		Depth:          *depth,
+		MaxFiles:       *maxFiles,
+		Workers:        *workers,
+		Timeout:        *timeout,
+		NoHostname:     *noHostname,
+		ConfigOnly:     *configOnly,
+		CollectEnv:     *collectEnv && !*noEnv,
+		HiddenFiles:    *hiddenFiles && !*noHidden,
+		AllowSensitive: *allowSensitive,
 	}, *target)
 	if err != nil {
 		fmt.Fprintf(opts.Stderr, "hostrecon: %v\n", err)
@@ -139,6 +149,10 @@ func Run(parent context.Context, args []string, opts Options) int {
 	}
 	if *format != "table" && *format != "json" {
 		fmt.Fprintf(opts.Stderr, "hostrecon: unsupported format %q\n", *format)
+		return model.ExitInvalid
+	}
+	if *revealEnv && !scope.CollectEnv {
+		fmt.Fprintln(opts.Stderr, "hostrecon: --reveal-env requires environment collection (not --no-env)")
 		return model.ExitInvalid
 	}
 	ruleIDs := rules.IDSet(loaded.Rules)
@@ -172,6 +186,23 @@ func Run(parent context.Context, args []string, opts Options) int {
 		Systemctl: caps.Systemd,
 	}
 	serviceEv := collector.CollectServices(runCtx, serviceOpts)
+	envEv := collector.CollectEnvironment(runCtx, collector.EnvOptions{
+		Root:         resolver.Root(),
+		Runner:       opts.Runner,
+		Enabled:      scope.CollectEnv,
+		Reveal:       *revealEnv,
+		CollectProcs: true,
+		MaxValueLen:  secret.DefaultMaxValueBytes,
+		MaxVariables: 4096,
+		Match: func(name string) bool {
+			for _, r := range loaded.Rules {
+				if r.MatchesProcess(name, "") {
+					return true
+				}
+			}
+			return false
+		},
+	})
 	var packageEv collector.PackageEvidence
 	packageReason := "quick_mode"
 	if scope.IncludePackages {
@@ -185,18 +216,25 @@ func Run(parent context.Context, args []string, opts Options) int {
 	}
 
 	budget := &model.Budget{Max: scope.MaxFiles}
-	engine := &discovery.Engine{Rules: loaded.Rules, Resolver: resolver, Scope: scope, Budget: budget}
-	disc := engine.Discover(runCtx, discovery.Input{Services: serviceEv, Packages: packageEv})
+	engine := &discovery.Engine{
+		Rules: loaded.Rules, Resolver: resolver, Scope: scope, Budget: budget,
+		AllowSensitive: scope.AllowSensitive, SensitiveLimits: secret.DefaultOptions(),
+	}
+	disc := engine.Discover(runCtx, discovery.Input{Services: serviceEv, Packages: packageEv, Environment: envEv.Variables})
 
 	report := model.Report{
-		SchemaVersion: model.SchemaVersion,
-		ToolVersion:   model.ToolVersion,
-		Mode:          scope.Mode,
-		Host:          hostEv.Host,
-		Software:      disc.Software,
-		Unassociated:  disc.Unassociated,
+		SchemaVersion:     model.SchemaVersion,
+		ToolVersion:       model.ToolVersion,
+		Mode:              scope.Mode,
+		Host:              hostEv.Host,
+		Environment:       disc.Environment,
+		Software:          disc.Software,
+		Unassociated:      disc.Unassociated,
+		Excluded:          disc.Excluded,
+		SensitiveFindings: disc.Sensitive,
+		SensitiveScan:     disc.SensitiveRun,
 	}
-	report.Coverage = buildCoverage(scope, hostEv, serviceEv, packageEv, packageReason, disc, budget, runCtx)
+	report.Coverage = buildCoverage(scope, hostEv, serviceEv, envEv, packageEv, packageReason, disc, budget, runCtx)
 	report.Complete = coverageComplete(report.Coverage, disc, runCtx)
 	if scope.ConfigOnly {
 		report = report.ConfigOnly()
@@ -326,7 +364,7 @@ func packageMatcher(rs []rules.Rule) func(string) bool {
 	}
 }
 
-func buildCoverage(scope model.Scope, host collector.HostEvidence, svc collector.ServiceEvidence, pkg collector.PackageEvidence, pkgReason string, disc discovery.Result, budget *model.Budget, ctx context.Context) model.Coverage {
+func buildCoverage(scope model.Scope, host collector.HostEvidence, svc collector.ServiceEvidence, env collector.EnvEvidence, pkg collector.PackageEvidence, pkgReason string, disc discovery.Result, budget *model.Budget, ctx context.Context) model.Coverage {
 	cov := model.Coverage{}
 	hostStatus := model.CollectorCompleted
 	if len(host.Warnings) > 0 {
@@ -353,6 +391,15 @@ func buildCoverage(scope model.Scope, host collector.HostEvidence, svc collector
 		}
 		cov.Collectors = append(cov.Collectors, model.CollectorStatus{Name: "packages", Status: status, Reason: joinWarnings(pkg.Warnings)})
 	}
+	if scope.CollectEnv {
+		envStatus := model.CollectorCompleted
+		if len(env.Warnings) > 0 {
+			envStatus = model.CollectorDegraded
+		}
+		cov.Collectors = append(cov.Collectors, model.CollectorStatus{Name: "environment", Status: envStatus, Reason: joinWarnings(env.Warnings)})
+	} else {
+		cov.Collectors = append(cov.Collectors, model.CollectorStatus{Name: "environment", Status: model.CollectorSkipped, Reason: "not_requested"})
+	}
 	cov.Collectors = append(cov.Collectors, model.CollectorStatus{Name: "rules", Status: model.CollectorCompleted})
 	scanStatus := model.CollectorCompleted
 	scanReason := ""
@@ -376,6 +423,17 @@ func buildCoverage(scope model.Scope, host collector.HostEvidence, svc collector
 		discReason = "permission_limited"
 	}
 	cov.Collectors = append(cov.Collectors, model.CollectorStatus{Name: "discovery", Status: discStatus, Reason: discReason})
+	if scope.AllowSensitive {
+		sensitiveStatus := model.CollectorCompleted
+		sensitiveReason := ""
+		if disc.SensitiveRun.LimitReached || disc.SensitiveRun.Truncated {
+			sensitiveStatus = model.CollectorDegraded
+			sensitiveReason = "limit_reached"
+		}
+		cov.Collectors = append(cov.Collectors, model.CollectorStatus{Name: "sensitive", Status: sensitiveStatus, Reason: sensitiveReason})
+	} else {
+		cov.Collectors = append(cov.Collectors, model.CollectorStatus{Name: "sensitive", Status: model.CollectorSkipped, Reason: "not_requested"})
+	}
 
 	cov.LimitsHit = append(cov.LimitsHit, disc.Limits...)
 	if budget.Hit {
@@ -383,6 +441,7 @@ func buildCoverage(scope model.Scope, host collector.HostEvidence, svc collector
 	}
 	cov.Warnings = append(cov.Warnings, host.Warnings...)
 	cov.Warnings = append(cov.Warnings, svc.Warnings...)
+	cov.Warnings = append(cov.Warnings, env.Warnings...)
 	cov.Warnings = append(cov.Warnings, pkg.Warnings...)
 	cov.Warnings = append(cov.Warnings, disc.Warnings...)
 	sort.Strings(cov.LimitsHit)
@@ -487,12 +546,28 @@ func filterTargets(r model.Report, targets []string) model.Report {
 	}
 	out := r
 	out.Software = make([]model.SoftwareInstance, 0, len(r.Software))
+	allowedPaths := map[string]bool{}
 	for _, sw := range r.Software {
 		if wanted[sw.RuleID] {
 			out.Software = append(out.Software, sw)
+			for _, cfg := range sw.ConfigFiles {
+				allowedPaths[cfg.Path] = true
+			}
 		}
 	}
-	out.Unassociated = []model.ConfigFile{}
+	// Unassociated and excluded paths are scan-scope facts, not software
+	// instances; keep them while filtering the software list.
+	for _, cfg := range r.Unassociated {
+		allowedPaths[cfg.Path] = true
+	}
+	filteredFindings := make([]model.SensitiveFinding, 0, len(r.SensitiveFindings))
+	for _, f := range r.SensitiveFindings {
+		if allowedPaths[f.Path] {
+			filteredFindings = append(filteredFindings, f)
+		}
+	}
+	out.SensitiveFindings = filteredFindings
+	out.SensitiveScan.Findings = len(filteredFindings)
 	return out
 }
 
@@ -550,12 +625,20 @@ Options:
   --list-rules                 List loaded rules and exit
   --validate-rules             Validate rules and exit without scanning
   --no-hostname                Do not collect or output hostname
+  --collect-env                Collect environment variables (default; secret values masked)
+  --no-env                     Disable default environment variable collection
+  --reveal-env                 Emit sensitive environment values in clear text
+  --hidden                     Include hidden dotfile configs in --scan-dir walks (default)
+  --no-hidden                  Disable default hidden-file discovery
+  --allow-sensitive            Extract secret-like values from discovered config files
   --version                    Show version
   -h, --help                   Show this help
 
 Safety:
-  Local, offline, read-only. No config content, command line, environment,
-  credential, private key, database, or log content is collected. Scanning is
-  limited to known config paths and explicitly authorized --scan-dir roots.
+  Local, offline, read-only by default. Environment variables and hidden config
+  candidates are collected by default; --no-env / --no-hidden disable them.
+  Config content and credential values require explicit --allow-sensitive.
+  Scanning is limited to known config paths and explicitly authorized --scan-dir
+  roots.
 `)
 }

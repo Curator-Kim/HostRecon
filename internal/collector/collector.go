@@ -63,3 +63,21 @@ type HostEvidence struct {
 	Host     model.HostInfo
 	Warnings []string
 }
+
+// EnvEvidence is environment metadata collected under an explicit opt-in.
+type EnvEvidence struct {
+	Variables []EnvVariable
+	Warnings  []string
+	Available bool
+}
+
+// EnvVariable is one environment variable with an optional redacted value.
+// Name is always preserved; Value is nil for sensitive variables unless reveal
+// was explicitly enabled.
+type EnvVariable struct {
+	Name      string
+	Value     *string
+	Source    string
+	Sensitive bool
+	Truncated bool
+}

@@ -3,9 +3,9 @@ package model
 
 const (
 	// SchemaVersion is the JSON report schema version.
-	SchemaVersion = "1.0"
+	SchemaVersion = "1.1"
 	// ToolVersion is the HostRecon release version.
-	ToolVersion = "0.1.0"
+	ToolVersion = "0.2.0"
 )
 
 // Execution modes.
@@ -52,16 +52,20 @@ const (
 	CollectorFailed    = "failed"
 )
 
-// Report is the JSON 1.0 report contract.
+// Report is the JSON 1.1 report contract.
 type Report struct {
-	SchemaVersion string             `json:"schema_version"`
-	ToolVersion   string             `json:"tool_version"`
-	Mode          string             `json:"mode"`
-	Complete      bool               `json:"complete"`
-	Host          HostInfo           `json:"host"`
-	Software      []SoftwareInstance `json:"software"`
-	Unassociated  []ConfigFile       `json:"unassociated_configs"`
-	Coverage      Coverage           `json:"coverage"`
+	SchemaVersion     string             `json:"schema_version"`
+	ToolVersion       string             `json:"tool_version"`
+	Mode              string             `json:"mode"`
+	Complete          bool               `json:"complete"`
+	Host              HostInfo           `json:"host"`
+	Environment       []EnvVariable      `json:"environment"`
+	Software          []SoftwareInstance `json:"software"`
+	Unassociated      []ConfigFile       `json:"unassociated_configs"`
+	Excluded          []ExcludedPath     `json:"excluded_paths"`
+	SensitiveFindings []SensitiveFinding `json:"sensitive_findings"`
+	SensitiveScan     SensitiveScan      `json:"sensitive_scan"`
+	Coverage          Coverage           `json:"coverage"`
 }
 
 // HostInfo contains only basic identity and platform metadata.
@@ -77,17 +81,18 @@ type HostInfo struct {
 // SoftwareInstance is one rule-backed software identity. Different rules stay
 // distinct even when they share a conventional path.
 type SoftwareInstance struct {
-	InstanceID    string       `json:"instance_id"`
-	RuleID        string       `json:"rule_id"`
-	Name          string       `json:"name"`
-	Category      string       `json:"category"`
-	Version       *string      `json:"version"`
-	RuntimeStatus string       `json:"runtime_status"`
-	Executable    *string      `json:"executable"`
-	ServiceNames  []string     `json:"service_names"`
-	PackageNames  []string     `json:"package_names"`
-	ConfigFiles   []ConfigFile `json:"config_files"`
-	Warnings      []string     `json:"warnings,omitempty"`
+	InstanceID    string        `json:"instance_id"`
+	RuleID        string        `json:"rule_id"`
+	Name          string        `json:"name"`
+	Category      string        `json:"category"`
+	Version       *string       `json:"version"`
+	RuntimeStatus string        `json:"runtime_status"`
+	Executable    *string       `json:"executable"`
+	ServiceNames  []string      `json:"service_names"`
+	PackageNames  []string      `json:"package_names"`
+	ConfigFiles   []ConfigFile  `json:"config_files"`
+	Environment   []EnvVariable `json:"environment"`
+	Warnings      []string      `json:"warnings,omitempty"`
 }
 
 // ConfigFile describes a path candidate. Exists and Readable are nullable
@@ -102,6 +107,44 @@ type ConfigFile struct {
 	Status         string     `json:"status"`
 	Confidence     int        `json:"confidence"`
 	Evidence       []Evidence `json:"evidence"`
+}
+
+// EnvVariable is one environment variable collected from the HostRecon process
+// or a rule-matched service process. Value is nil when redacted.
+type EnvVariable struct {
+	Name      string  `json:"name"`
+	Value     *string `json:"value"`
+	Source    string  `json:"source"`
+	Sensitive bool    `json:"sensitive"`
+	Truncated bool    `json:"truncated"`
+}
+
+// ExcludedPath records a path skipped by scanner policy and why. Only paths
+// under explicit --scan-dir roots are listed.
+type ExcludedPath struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+// SensitiveFinding is one explicitly requested secret-like value extracted from
+// a discovered configuration file. Content is read only with --allow-sensitive.
+type SensitiveFinding struct {
+	Path      string `json:"path"`
+	Line      int    `json:"line"`
+	Kind      string `json:"kind"`
+	Key       string `json:"key,omitempty"`
+	Value     string `json:"value"`
+	Truncated bool   `json:"truncated"`
+}
+
+// SensitiveScan reports bounded, opt-in configuration content extraction.
+type SensitiveScan struct {
+	Enabled      bool `json:"enabled"`
+	FilesScanned int  `json:"files_scanned"`
+	FilesRead    int  `json:"files_read"`
+	Findings     int  `json:"findings"`
+	Truncated    bool `json:"truncated"`
+	LimitReached bool `json:"limit_reached"`
 }
 
 // Evidence is a small, explainable reason for a path or software association.
@@ -143,9 +186,13 @@ func (r Report) ConfigOnly() Report {
 		cp.ServiceNames = []string{}
 		cp.PackageNames = []string{}
 		cp.ConfigFiles = cloneConfigs(sw.ConfigFiles)
+		cp.Environment = []EnvVariable{}
 		out.Software = append(out.Software, cp)
 	}
 	out.Unassociated = cloneConfigs(r.Unassociated)
+	out.Excluded = append([]ExcludedPath(nil), r.Excluded...)
+	out.Environment = []EnvVariable{}
+	out.SensitiveFindings = append([]SensitiveFinding(nil), r.SensitiveFindings...)
 	return out
 }
 

@@ -17,6 +17,9 @@ type Scope struct {
 	NoHostname      bool
 	Targets         []string
 	ConfigOnly      bool
+	CollectEnv      bool
+	HiddenFiles     bool
+	AllowSensitive  bool
 }
 
 // Budget tracks directory entries and glob expansions against one shared cap.

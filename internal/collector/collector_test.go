@@ -155,3 +155,64 @@ func TestCollectPackagesNoManager(t *testing.T) {
 		t.Fatalf("expected unavailable: %#v", ev)
 	}
 }
+
+func TestCollectEnvironmentMasksByDefault(t *testing.T) {
+	root := testutil.Root(t)
+	testutil.WriteProcess(t, root, 700, "nginx", "/bin/sh")
+	testutil.WriteFile(t, root, "/proc/700/environ", "PATH=/usr/bin\x00DB_PASSWORD=topsecret\x00PUBLIC_HOST=example\x00")
+	ev := collector.CollectEnvironment(context.Background(), collector.EnvOptions{
+		Root: root, Enabled: true, CollectProcs: true,
+		Match: func(name string) bool { return name == "nginx" },
+	})
+	if !ev.Available {
+		t.Fatalf("env=%#v", ev)
+	}
+	procVars := 0
+	for _, v := range ev.Variables {
+		if v.Source == "pid:700:nginx" {
+			procVars++
+		}
+	}
+	if procVars != 3 {
+		t.Fatalf("process env=%#v", ev)
+	}
+	for _, v := range ev.Variables {
+		if v.Source != "pid:700:nginx" {
+			continue
+		}
+		if v.Name == "DB_PASSWORD" {
+			if !v.Sensitive || v.Value != nil {
+				t.Fatalf("secret not masked: %#v", v)
+			}
+		}
+		if v.Name == "PUBLIC_HOST" && (v.Value == nil || *v.Value != "example") {
+			t.Fatalf("public value wrong: %#v", v)
+		}
+	}
+}
+
+func TestCollectEnvironmentRevealAndDisabled(t *testing.T) {
+	root := testutil.Root(t)
+	testutil.WriteProcess(t, root, 701, "nginx", "/bin/sh")
+	testutil.WriteFile(t, root, "/proc/701/environ", "API_TOKEN=revealed-token\x00")
+	ev := collector.CollectEnvironment(context.Background(), collector.EnvOptions{
+		Root: root, Enabled: true, Reveal: true, CollectProcs: true,
+		Match: func(name string) bool { return true },
+	})
+	foundToken := false
+	for _, v := range ev.Variables {
+		if v.Name == "API_TOKEN" && v.Source != "self" {
+			foundToken = true
+			if v.Value == nil || *v.Value != "revealed-token" {
+				t.Fatalf("reveal failed: %#v", v)
+			}
+		}
+	}
+	if !foundToken {
+		t.Fatalf("API_TOKEN not collected: %#v", ev)
+	}
+	disabled := collector.CollectEnvironment(context.Background(), collector.EnvOptions{Root: root, Enabled: false})
+	if disabled.Available || len(disabled.Variables) != 0 {
+		t.Fatalf("disabled env collected: %#v", disabled)
+	}
+}

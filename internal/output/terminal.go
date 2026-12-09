@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 	"text/tabwriter"
 
@@ -36,6 +37,23 @@ func WriteTerminal(w io.Writer, r model.Report) error {
 	}
 	fmt.Fprintf(bw, "Host: %s\n\n", host)
 
+	printEnvironment(bw, "Environment", r.Environment)
+	hasSoftwareEnv := false
+	for _, sw := range r.Software {
+		if len(sw.Environment) > 0 {
+			hasSoftwareEnv = true
+			break
+		}
+	}
+	if hasSoftwareEnv {
+		for _, sw := range r.Software {
+			if len(sw.Environment) == 0 {
+				continue
+			}
+			printEnvironment(bw, "Environment: "+sw.RuleID, sw.Environment)
+		}
+	}
+
 	fmt.Fprintf(bw, "Software (%d)\n", len(r.Software))
 	if len(r.Software) == 0 {
 		fmt.Fprintln(bw, "  (no matching software instances in the selected scope)")
@@ -66,21 +84,31 @@ func WriteTerminal(w io.Writer, r model.Report) error {
 				safeText(c.Path), safeText(c.Status), c.Confidence, boolText(c.Exists), boolText(c.Readable), safeText(ptrText(c.Permissions)), safeText(c.CheckStatus))
 		}
 		tw.Flush()
-		for _, c := range sw.ConfigFiles {
-			if len(c.Evidence) == 0 {
-				continue
-			}
-			parts := make([]string, 0, len(c.Evidence))
-			for _, e := range c.Evidence {
-				parts = append(parts, evidenceText(e))
-			}
-			fmt.Fprintf(bw, "      evidence %s: %s\n", safeText(c.Path), safeText(strings.Join(parts, "; ")))
-		}
 	}
 	if len(r.Unassociated) > 0 {
 		fmt.Fprintf(bw, "\nUnassociated configs (%d)\n", len(r.Unassociated))
 		for _, c := range r.Unassociated {
 			fmt.Fprintf(bw, "  %s status=%s confidence=%d exists=%s readable=%s\n", safeText(c.Path), safeText(c.Status), c.Confidence, boolText(c.Exists), boolText(c.Readable))
+		}
+	}
+	if len(r.Excluded) > 0 {
+		fmt.Fprintf(bw, "\nExcluded paths (%d)\n", len(r.Excluded))
+		for _, e := range r.Excluded {
+			fmt.Fprintf(bw, "  %s (%s)\n", safeText(e.Path), safeText(e.Reason))
+		}
+	}
+	if r.SensitiveScan.Enabled {
+		fmt.Fprintf(bw, "\nSensitive findings (%d; files_read=%d)\n", len(r.SensitiveFindings), r.SensitiveScan.FilesRead)
+		for _, f := range r.SensitiveFindings {
+			note := ""
+			if f.Truncated {
+				note = " (truncated)"
+			}
+			if f.Key != "" {
+				fmt.Fprintf(bw, "  %s:%d %s key=%s value=%s%s\n", safeText(f.Path), f.Line, safeText(f.Kind), safeText(f.Key), safeText(f.Value), note)
+			} else {
+				fmt.Fprintf(bw, "  %s:%d %s value=%s%s\n", safeText(f.Path), f.Line, safeText(f.Kind), safeText(f.Value), note)
+			}
 		}
 	}
 	fmt.Fprintln(bw, "\nCoverage")
@@ -129,16 +157,37 @@ func ptrText(v *string) string {
 	return *v
 }
 
-func evidenceText(e model.Evidence) string {
-	parts := []string{e.Type}
-	if e.RuleID != "" {
-		parts = append(parts, "rule="+e.RuleID)
+func printEnvironment(w io.Writer, title string, vars []model.EnvVariable) {
+	if len(vars) == 0 {
+		return
 	}
-	if e.Source != "" {
-		parts = append(parts, "source="+e.Source)
+	vars = append([]model.EnvVariable(nil), vars...)
+	sort.Slice(vars, func(i, j int) bool {
+		if vars[i].Source != vars[j].Source {
+			return vars[i].Source < vars[j].Source
+		}
+		return vars[i].Name < vars[j].Name
+	})
+	fmt.Fprintf(w, "%s (%d)\n", title, len(vars))
+	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "  NAME\tVALUE\tSOURCE\tSENSITIVE")
+	for _, v := range vars {
+		value := "<masked>"
+		if v.Value != nil {
+			value = safeText(*v.Value)
+		}
+		if v.Truncated {
+			value += " (truncated)"
+		}
+		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", safeText(v.Name), value, safeText(v.Source), boolValue(v.Sensitive))
 	}
-	if e.Note != "" {
-		parts = append(parts, "note="+e.Note)
+	tw.Flush()
+	fmt.Fprintln(w)
+}
+
+func boolValue(v bool) string {
+	if v {
+		return "yes"
 	}
-	return strings.Join(parts, ",")
+	return "no"
 }

@@ -242,6 +242,85 @@ func IsSensitivePath(display string) bool {
 	return false
 }
 
+// IsHiddenName reports whether a base name is a dotfile other than "."/"..".
+func IsHiddenName(name string) bool {
+	base := filepath.Base(name)
+	return strings.HasPrefix(base, ".") && base != "." && base != ".."
+}
+
+// IsHiddenConfigCandidate recognizes dotfile config names that are useful for
+// explicit hidden-file discovery. This only allows path discovery; content
+// extraction still requires --allow-sensitive.
+func IsHiddenConfigCandidate(name string) bool {
+	base := strings.ToLower(filepath.Base(name))
+	if base == ".env" || strings.HasPrefix(base, ".env.") || base == ".htaccess" || base == ".editorconfig" {
+		return true
+	}
+	switch base {
+	case ".npmrc", ".yarnrc", ".babelrc", ".eslintrc", ".prettierrc",
+		".dockerignore", ".gitignore", ".config", ".properties":
+		return true
+	}
+	if strings.HasPrefix(base, ".") {
+		return IsConfigCandidate(strings.TrimPrefix(base, "."))
+	}
+	return false
+}
+
+// IsSensitiveFileForScan applies path exclusion for a scan that may include
+// hidden files. Credential, key, backup, database, and log names remain
+// excluded even when hidden discovery is enabled.
+func IsSensitiveFileForScan(name string, includeHidden bool) bool {
+	if !IsHiddenName(name) {
+		return IsSensitiveFile(name)
+	}
+	if !includeHidden {
+		return true
+	}
+	base := strings.ToLower(filepath.Base(name))
+	if base == ".env" || strings.HasPrefix(base, ".env.") {
+		return false
+	}
+	for _, marker := range []string{
+		"id_rsa", "id_ed25519", "id_ecdsa", "authorized_keys", "known_hosts",
+		"shadow", "gshadow", "debian.cnf", "pgpass", "htpasswd", "smbpasswd",
+		"netrc", "git-credentials",
+	} {
+		if base == "."+marker || base == marker || strings.Contains(base, marker) {
+			return true
+		}
+	}
+	for _, suffix := range []string{
+		".bak", ".backup", ".old", ".orig", ".swp", ".tmp", ".temp",
+		".dist", ".example", ".sample", ".default", ".dpkg-dist",
+		".rpmnew", ".rpmsave", ".disabled", ".key", ".pem", ".p12", ".pfx",
+		".crt", ".cer", ".der", ".jks", ".keystore", ".sqlite", ".sqlite3",
+		".db", ".sql", ".dump", ".log",
+	} {
+		if strings.HasSuffix(base, suffix) {
+			return true
+		}
+	}
+	for _, marker := range []string{"credential", "private_key", "secret_key"} {
+		if strings.Contains(base, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// ConfigNameMatcherForScan is the scanner whitelist with optional hidden-file
+// support.
+func ConfigNameMatcherForScan(name string, includeHidden bool) bool {
+	if IsSensitiveFileForScan(name, includeHidden) {
+		return false
+	}
+	if IsHiddenName(name) {
+		return includeHidden && IsHiddenConfigCandidate(name)
+	}
+	return IsConfigCandidate(name)
+}
+
 // IsConfigCandidate uses a positive extension/name whitelist rather than a
 // suffix blacklist as the only protection.
 func IsConfigCandidate(name string) bool {

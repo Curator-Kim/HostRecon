@@ -2,14 +2,14 @@
 
 > 依据：`HostRecon_PLAN.md`（仓库内以 `PLAN.md` 软链接引用）。
 > 验收原则：未经执行测试的工作不得标记 DONE；部分完成必须记录原因和实际覆盖范围。
-> 最后更新：2026-12-04（Asia/Shanghai）。
+> 最后更新：2026-12-08（Asia/Shanghai）。
 
 ## 总体状态
 
 | 阶段 | 内容 | 状态 | 最近验证 |
 |---|---|---|---|
 | P0 | 环境检查、Go 项目初始化、任务清单、基础 README | DONE | `go build ./...`、`--help`、`--version` 通过 |
-| P1 | 数据模型、Scope、错误类型、调度与报告层 | DONE | JSON schema 1.0、覆盖/退出码测试通过 |
+| P1 | 数据模型、Scope、错误类型、调度与报告层 | DONE | JSON schema 1.1、覆盖/退出码测试通过 |
 | P2 | Linux 主机与服务元数据采集 | DONE | host/systemd/proc fixture、无 proc 降级测试通过 |
 | P3 | 规则加载、校验、路径匹配、首批规则 | DONE | 内嵌 30 规则、外部冲突/覆盖/恶意字段测试通过 |
 | P4 | 软件包采集、软件身份与状态关联 | DONE | dpkg status、RPM 固定参数、无包管理器降级测试通过 |
@@ -17,6 +17,7 @@
 | P6 | 证据关联、状态与置信度、完整 30 项规则 | DONE | 30 规则各正向/负向 fixture；不误标 active 测试通过 |
 | P7 | 集成测试、构建脚本、文档、示例报告 | DONE | amd64 执行验证；arm64 交叉构建；文档与产物齐全 |
 | P8（后续） | 更多规则、Windows/macOS、配置关系、安全基线 | DEFERRED | 按计划不进入 MVP，不扩大数据范围 |
+| v0.2 | 终端去 evidence、环境变量、隐藏文件、可选敏感值提取 | DONE | 新增单元/集成测试、race、schema 1.1 |
 
 ## 任务记录
 
@@ -86,7 +87,7 @@
   - `go test ./... -count=1`：退出码 0。
   - `go test -race ./... -count=1`：退出码 0，无 race 报告。
   - 集成测试：真实二进制构建、`--version`、`--validate-rules`、限定目录 JSON 扫描通过。
-  - 覆盖率：语句总覆盖率 75.7%（app 84.8%、collector 83.4%、discovery 84.4%、output 76.8%、rules 75.7%、fsutil 72.0%、platform/linux 54.5%）。
+  - 覆盖率：语句总覆盖率 75.8%（app 84.5%、collector 81.1%、discovery 80.0%、output 80.8%、rules 75.7%、secret 80.4%、fsutil 72.2%、platform/linux 54.5%）。
   - 构建：`dist/hostrecon-linux-amd64` 实际执行成功；`dist/hostrecon-linux-arm64` 交叉构建成功但未执行。
   - 真实本机 quick：退出码 3、`complete=false`、`permission_limited`，报告有效且耗时约 0.02s。
 - 未解决问题：
@@ -121,3 +122,58 @@
 - [x] `examples/report.json`：合成样例报告。
 - [x] 测试记录：命令、退出状态、性能条件、兼容性结论（`docs/performance.md`）。
 - [x] 已知限制：权限、非标准路径边界、容器与发行版覆盖。
+
+## v0.2.0 变更记录（2026-12-08）
+
+### 任务：终端输出去除 evidence
+- 状态：DONE
+- 变更文件：`internal/output/terminal.go`、`internal/output/output_test.go`
+- 测试命令：`go test ./internal/output -count=1`
+- 测试结果：终端不再包含 evidence 文本；JSON evidence 保持不变。
+- 未解决问题：无。
+
+### 任务：环境变量采集
+- 状态：DONE
+- 变更文件：`internal/collector/{collector,env}.go`、`internal/discovery/engine.go`、`internal/app/app.go`、`internal/model/model.go`
+- 测试命令：`go test ./internal/collector ./internal/discovery ./internal/app -count=1`
+- 测试结果：
+  - 当前进程与规则匹配进程的 `/proc/<pid>/environ` 可采集。
+  - 敏感变量默认 `value=null`；`--reveal-env` 才输出明文。
+  - 不读取 cmdline；变量数上限 4096。
+  - `--no-env` 与 `--reveal-env` 同时使用返回退出码 2。
+- 未解决问题：无。
+
+### 任务：隐藏文件搜索
+- 状态：DONE
+- 变更文件：`internal/fsutil/{path,walk}.go`、`internal/discovery/engine.go`、`internal/app/app.go`
+- 测试命令：`go test ./internal/fsutil ./internal/discovery ./internal/app -count=1`
+- 测试结果：
+  - 默认发现 dotfile 配置候选；`--no-hidden` 可关闭。
+  - 凭证、私钥、备份、数据库、日志仍排除。
+  - 跳过的路径写入 `excluded_paths`。
+  - `--no-hidden` 可关闭默认隐藏候选；quick 模式无目录遍历，默认不产生隐藏候选。
+- 未解决问题：无。
+
+### 任务：可选敏感配置值提取
+- 状态：DONE
+- 变更文件：`internal/secret/secret.go`、`internal/discovery/engine.go`、`internal/app/app.go`、`internal/model/model.go`
+- 测试命令：`go test ./internal/secret ./internal/discovery ./internal/app ./tests/integration -count=1`
+- 测试结果：
+  - 默认不读取配置正文；`--allow-sensitive` 仅提取 key/password/token 类值、URL 内嵌凭据与私钥块起始行。
+  - 限制：2,000 文件、256 KiB/文件、1,024 字节/值、500 findings；超限写入 limits。
+  - 不跟随符号链接；仅读取 `check_status=ok` 且 `readable=true` 的已发现路径。
+  - 目标过滤时敏感 finding 同步过滤。
+- 未解决问题：无。
+
+### v0.2.0 验证汇总
+- `./scripts/test.sh`：通过（格式、vet、普通测试、race、集成测试）。
+- `go test ./... -count=1`：全部通过。
+- `go test -race ./... -count=1`：全部通过。
+- 新增集成测试：`TestNewOptInFeatures`，覆盖默认关闭、隐藏文件、敏感值、`--reveal-env` 参数约束。
+- 版本：0.2.0；JSON schema：1.1。
+- 构建：`dist/hostrecon-linux-amd64` 实际执行 `--version` 成功；arm64 交叉构建成功但未实机执行。
+- 发布资产哈希：
+  - amd64 `885e3097958bc99b201913a1a577e53b3e516ce1748a86732a000ebe5aeba84b`
+  - arm64 `abaa7a04ef3fa3420197785d101826a316732e64c2020bef82e9bc5b2457e67c`
+- 终端 evidence 检查：`grep -c evidence` 为 0。
+- 默认行为验证：环境变量默认采集（敏感值掩码），隐藏配置候选默认发现；`--no-env` / `--no-hidden` 可关闭；未使用 `--allow-sensitive` 时配置敏感值不外泄。

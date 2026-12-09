@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.2.0 - 2026-12-08
+
+### Added
+
+- 环境变量采集默认开启，采集当前进程与规则匹配进程的环境变量；敏感值默认输出 `null`。
+- `--no-env`：关闭默认环境变量采集。
+- `--reveal-env`：输出敏感环境变量明文。
+- 隐藏 dotfile 配置候选默认纳入显式 `--scan-dir`；`--no-hidden` 可关闭。
+- `--allow-sensitive`：从已发现的可读配置文件中提取 key/password/token 类敏感值。
+- JSON `environment`、`excluded_paths`、`sensitive_findings`、`sensitive_scan` 字段；schema 升级到 1.1。
+- 扫描策略跳过的隐藏/敏感路径写入 `excluded_paths`，保留覆盖可解释性。
+- 敏感提取限制：2,000 文件、单文件 256 KiB、单值 1,024 字节、500 findings；超限记录 `coverage.limits_hit`。
+- 新增 `internal/secret` 包与独立测试。
+
+### Changed
+
+- 终端报告不再打印逐路径 evidence；evidence 仅保留在 JSON。
+- CLI 版本升级到 0.2.0，JSON schema 升级到 1.1。
+- `--reveal-env` 在 `--no-env` 下非法。
+
+### Security
+
+- 环境变量与隐藏候选默认采集；敏感配置值提取默认关闭。
+- 环境变量敏感值默认掩码，配置敏感值仅在显式 `--allow-sensitive` 时读取。
+- 敏感提取不跟随符号链接、不读取 FIFO/设备，不扩大扫描范围。
+- 即使 `--hidden`，凭证、私钥、备份、数据库、日志文件仍被排除。
+
 ## v0.1.0 - 2026-12-04
 
 首个 MVP 版本。

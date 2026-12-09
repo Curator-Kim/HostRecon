@@ -1,7 +1,8 @@
 # 性能与兼容性测试记录
 
-测试日期：2026-12-04（Asia/Shanghai）
-代码版本：HostRecon 0.1.0，schema 1.0
+测试日期：2026-12-09（Asia/Shanghai）
+代码版本：HostRecon 0.2.0，schema 1.1
+> 说明：本轮样本在 v0.2.0 默认配置下采集（环境变量与隐藏候选默认开启，敏感配置提取默认关闭）。
 测试人：开发智能体（自动化执行）
 
 ## 1. 环境
@@ -15,6 +16,7 @@
 | Go | go1.26.7 linux/amd64 |
 | Go 模块 | `hostrecon`，依赖 `go.yaml.in/yaml/v3 v3.0.5`（vendored） |
 | 已安装 dpkg 包数 | 3433 |
+| 新采集开关 | 默认采集环境变量与隐藏候选；敏感配置提取默认关闭 |
 | systemd | `/run/systemd/system` 存在 |
 | 文件系统缓存 | 热缓存；未执行 `drop_caches` 等系统级修改 |
 
@@ -30,28 +32,34 @@
 - 同时存在的已知规则路径/glob 还会消耗约 66 个条目预算。
 - `--workers 4`（默认值）。
 
-## 3. 默认预算结果
+## 3. 默认配置结果
 
-使用计划默认预算：standard `--max-files 20000`，deep `--max-files 100000`。由于已知规则 glob 也计入共享预算，在恰好 20,000/100,000 个扫描文件时会先耗尽预算并返回部分报告（退出码 3），这是预期语义。
-
-| 模式 | 样本耗时（秒） | 中位数 | 最大 | RSS 峰值（KiB） | 退出码 | 结果 |
-|---|---|---:|---:|---:|---:|---|
-| quick（真实本机） | 0.018 / 0.022 / 0.017 | 0.018 | 0.022 | 10,100 | 3 | complete=false, permission_limited |
-| standard（20,000 文件） | 0.221 / 0.206 / 0.233 | 0.221 | 0.233 | 21,424 | 3 | complete=false, budget limit |
-| deep（100,000 文件） | 0.848 / 0.836 / 0.844 | 0.844 | 0.848 | 74,304 | 3 | complete=false, budget limit |
-
-结论：默认预算下的耗时与 RSS 均显著低于目标（quick ≤5s、standard ≤30s、deep ≤120s、RSS ≤128 MiB）。本机 quick 因普通用户无法读取 `/etc/redis/redis.conf` 而返回 `permission_limited`；standard/deep 的默认预算运行因共享预算耗尽返回部分报告。两种部分完成状态均输出有效 JSON 和明确原因。
-
-## 4. 完成运行结果
-
-为覆盖全部 20,000/100,000 个扫描文件并容纳已知规则路径，额外使用 `--max-files 22000` / `105000` 运行 `./scripts/perf.sh`：
+v0.2.0 默认启用环境变量采集与隐藏候选发现，`--allow-sensitive` 仍关闭。`./scripts/perf.sh` 使用 `--max-files 22000` / `105000` 以便覆盖全部 20,000 / 100,000 个 fixture 文件及已知规则路径。
 
 | 模式 | 样本耗时（秒） | 中位数 | 最大 | RSS 峰值（KiB） | 退出码 | 结果 |
 |---|---|---:|---:|---:|---:|---|
-| standard | 0.225 / 0.231 / 0.242 | 0.231 | 0.242 | 21,276 | 0 | complete=true, unassociated=20,000 |
-| deep | 0.914 / 0.892 / 0.887 | 0.892 | 0.914 | 69,132 | 0 | complete=true, unassociated=100,000 |
+| quick（真实本机） | 0.022 / 0.022 / 0.023 | 0.022 | 0.023 | 12,300 | 3 | complete=false, permission_limited；env=90 |
+| standard（20,000 文件） | 0.218 / 0.223 / 0.262 | 0.223 | 0.262 | 23,736 | 3 | complete=false, permission_limited；unassociated=20,000 |
+| deep（100,000 文件） | 0.976 / 0.954 / 0.926 | 0.954 | 0.976 | 72,840 | 3 | complete=false, permission_limited；unassociated=100,000 |
 
-均低于建议目标。结果证明大列表通过流式 JSON 输出和共享只读元数据可在 128 MiB RSS 内完成。
+结论：
+
+- 耗时与 RSS 均低于目标（quick ≤5s、standard ≤30s、deep ≤120s、RSS ≤128 MiB）。
+- 本机存在普通用户不可读的 `/etc/redis/redis.conf`，因此 `complete=false` 且退出码为 3；两项扫描均处理了全部 fixture 条目（20,000 / 100,000 个未关联候选）。
+- 环境变量默认采集增加约 90 个变量，RSS 增量在可接受范围内。
+- 冷缓存未验证。
+
+## 4. 新功能测试
+
+| 场景 | 结果 |
+|---|---|
+| 默认环境变量采集 | 通过；敏感变量值默认 `null` |
+| `--no-env` | 通过；environment 为空 |
+| `--reveal-env` + `--no-env` | 退出码 2 |
+| 默认隐藏文件发现 | 通过；`.hidden.conf` / `.env` 作为候选出现 |
+| `--no-hidden` | 通过；隐藏候选不出现 |
+| `--allow-sensitive` | 通过；key/password/token 值提取，限值生效 |
+| 终端 evidence | 不输出；`grep -c evidence` 为 0 |
 
 ## 5. 构建与执行兼容性
 

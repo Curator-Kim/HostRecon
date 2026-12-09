@@ -15,6 +15,7 @@ import (
 	"hostrecon/internal/fsutil"
 	"hostrecon/internal/model"
 	"hostrecon/internal/rules"
+	"hostrecon/internal/secret"
 )
 
 const (
@@ -24,14 +25,19 @@ const (
 
 // Input is metadata-only evidence from collectors.
 type Input struct {
-	Services collector.ServiceEvidence
-	Packages collector.PackageEvidence
+	Services    collector.ServiceEvidence
+	Packages    collector.PackageEvidence
+	Environment []collector.EnvVariable
 }
 
 // Result is the discovery engine output.
 type Result struct {
 	Software     []model.SoftwareInstance
 	Unassociated []model.ConfigFile
+	Environment  []model.EnvVariable
+	Excluded     []model.ExcludedPath
+	Sensitive    []model.SensitiveFinding
+	SensitiveRun model.SensitiveScan
 	Warnings     []string
 	Limits       []string
 	Stats        Stats
@@ -46,10 +52,12 @@ type Stats struct {
 
 // Engine is a rule-backed discovery engine bound to one scope.
 type Engine struct {
-	Rules    []rules.Rule
-	Resolver *fsutil.Resolver
-	Scope    model.Scope
-	Budget   *model.Budget
+	Rules           []rules.Rule
+	Resolver        *fsutil.Resolver
+	Scope           model.Scope
+	Budget          *model.Budget
+	AllowSensitive  bool
+	SensitiveLimits secret.Options
 }
 
 type pathCandidate struct {
@@ -196,11 +204,27 @@ packageLoop:
 			dir := dir
 			scanEvidence := []model.Evidence{{Type: model.EvidenceDirectoryScan, Source: dir}}
 			walk := fsutil.Walk(ctx, fsutil.WalkOptions{
-				Resolver: e.Resolver,
-				Root:     dir,
-				Depth:    e.Scope.Depth,
-				Budget:   e.Budget,
-				Include:  fsutil.ConfigNameMatcher,
+				Resolver:      e.Resolver,
+				Root:          dir,
+				Depth:         e.Scope.Depth,
+				Budget:        e.Budget,
+				IncludeHidden: e.Scope.HiddenFiles,
+				Include: func(name string) bool {
+					return fsutil.ConfigNameMatcherForScan(name, e.Scope.HiddenFiles)
+				},
+				OnExcluded: func(path, reason string) {
+					if reason != "hidden_directory" && reason != "sensitive_file" && reason != "excluded_directory" {
+						return
+					}
+					clean, err := fsutil.Normalize(path)
+					if err != nil {
+						return
+					}
+					if reason == "sensitive_file" && !e.Scope.HiddenFiles && fsutil.IsHiddenName(filepath.Base(clean)) {
+						reason = "hidden_file"
+					}
+					res.Excluded = append(res.Excluded, model.ExcludedPath{Path: clean, Reason: reason})
+				},
 				OnFile: func(file fsutil.WalkedFile) {
 					clean, err := fsutil.Normalize(file.Display)
 					if err != nil || scanSeen[clean] {
@@ -246,9 +270,12 @@ packageLoop:
 	checks := e.checkPaths(ctx, paths, allRoots)
 	res.Stats.PathsChecked = len(checks)
 
+	selfEnv, procEnv := splitEnvironment(input.Environment)
+	res.Environment = selfEnv
+
 	// Build one instance per rule. Different rules remain distinct.
 	for _, rule := range e.Rules {
-		inst, ok := e.buildInstance(rule, input, ruleCands, checks, &res)
+		inst, ok := e.buildInstance(rule, input, ruleCands, checks, &res, procEnv)
 		if ok {
 			res.Software = append(res.Software, inst)
 		}
@@ -256,6 +283,17 @@ packageLoop:
 	sort.Slice(res.Software, func(i, j int) bool { return res.Software[i].InstanceID < res.Software[j].InstanceID })
 
 	sort.Slice(res.Unassociated, func(i, j int) bool { return res.Unassociated[i].Path < res.Unassociated[j].Path })
+	sort.Slice(res.Excluded, func(i, j int) bool {
+		if res.Excluded[i].Path != res.Excluded[j].Path {
+			return res.Excluded[i].Path < res.Excluded[j].Path
+		}
+		return res.Excluded[i].Reason < res.Excluded[j].Reason
+	})
+	res.Excluded = dedupeExcluded(res.Excluded)
+	if len(res.Excluded) > 2000 {
+		res.Excluded = res.Excluded[:2000]
+		res.Limits = append(res.Limits, "excluded_path_limit")
+	}
 
 	// Preserve shared paths while making cross-instance ambiguity visible.
 	pathRules := map[string]map[string]bool{}
@@ -286,6 +324,12 @@ packageLoop:
 	if res.Software == nil {
 		res.Software = []model.SoftwareInstance{}
 	}
+	if res.Environment == nil {
+		res.Environment = []model.EnvVariable{}
+	}
+	if res.Excluded == nil {
+		res.Excluded = []model.ExcludedPath{}
+	}
 	if res.Unassociated == nil {
 		res.Unassociated = []model.ConfigFile{}
 	}
@@ -295,10 +339,114 @@ packageLoop:
 	if res.Limits == nil {
 		res.Limits = []string{}
 	}
+	if e.AllowSensitive || e.Scope.AllowSensitive {
+		res.Sensitive, res.SensitiveRun = e.extractSensitive(ctx, res.Software, res.Unassociated)
+		if res.SensitiveRun.Truncated {
+			res.Limits = append(res.Limits, "sensitive_value_truncated")
+		}
+		if res.SensitiveRun.LimitReached {
+			res.Limits = append(res.Limits, "sensitive_finding_limit")
+		}
+		sort.Strings(res.Limits)
+		res.Limits = dedupeStrings(res.Limits)
+	}
+	if res.Sensitive == nil {
+		res.Sensitive = []model.SensitiveFinding{}
+	}
 	return res
 }
 
-func (e *Engine) buildInstance(rule rules.Rule, input Input, cands map[string]*ruleCandidate, checks map[string]fsutil.CheckResult, res *Result) (model.SoftwareInstance, bool) {
+func (e *Engine) extractSensitive(ctx context.Context, software []model.SoftwareInstance, unassociated []model.ConfigFile) ([]model.SensitiveFinding, model.SensitiveScan) {
+	opts := e.SensitiveLimits
+	if opts.MaxFileBytes <= 0 {
+		opts = secret.DefaultOptions()
+	}
+	seen := map[string]bool{}
+	var paths []string
+	for _, sw := range software {
+		for _, cfg := range sw.ConfigFiles {
+			if cfg.CheckStatus != fsutil.CheckOK || cfg.Readable == nil || !*cfg.Readable {
+				continue
+			}
+			if !sensitiveReadableCandidate(cfg) {
+				continue
+			}
+			if seen[cfg.Path] {
+				continue
+			}
+			seen[cfg.Path] = true
+			paths = append(paths, cfg.Path)
+		}
+	}
+	for _, cfg := range unassociated {
+		if cfg.CheckStatus != fsutil.CheckOK || cfg.Readable == nil || !*cfg.Readable {
+			continue
+		}
+		if seen[cfg.Path] {
+			continue
+		}
+		seen[cfg.Path] = true
+		paths = append(paths, cfg.Path)
+	}
+	sort.Strings(paths)
+	out := model.SensitiveScan{Enabled: true}
+	var findings []model.SensitiveFinding
+	for _, display := range paths {
+		if err := ctx.Err(); err != nil {
+			break
+		}
+		if opts.MaxFiles > 0 && out.FilesScanned >= opts.MaxFiles {
+			out.LimitReached = true
+			break
+		}
+		out.FilesScanned++
+		realPath, err := e.Resolver.Real(display)
+		if err != nil {
+			continue
+		}
+		got, err := secret.ExtractFile(realPath, opts)
+		if err != nil {
+			continue
+		}
+		out.FilesRead++
+		for _, f := range got {
+			if opts.MaxFindings > 0 && len(findings) >= opts.MaxFindings {
+				out.LimitReached = true
+				break
+			}
+			f.Path = display
+			findings = append(findings, model.SensitiveFinding{
+				Path: f.Path, Line: f.Line, Kind: f.Kind, Key: f.Key, Value: f.Value, Truncated: f.Truncated,
+			})
+			if f.Truncated {
+				out.Truncated = true
+			}
+		}
+		if out.LimitReached {
+			break
+		}
+	}
+	sort.Slice(findings, func(i, j int) bool {
+		a, b := findings[i], findings[j]
+		if a.Path != b.Path {
+			return a.Path < b.Path
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		return a.Key < b.Key
+	})
+	out.Findings = len(findings)
+	if findings == nil {
+		findings = []model.SensitiveFinding{}
+	}
+	return findings, out
+}
+
+func (e *Engine) buildInstance(rule rules.Rule, input Input, cands map[string]*ruleCandidate, checks map[string]fsutil.CheckResult, res *Result, procEnv []model.EnvVariable) (model.SoftwareInstance, bool) {
 	var runningUnits []string
 	for _, unit := range input.Services.RunningUnits {
 		if rule.MatchesService(unit) {
@@ -335,6 +483,12 @@ func (e *Engine) buildInstance(rule rules.Rule, input Input, cands map[string]*r
 		runtimeStatus = model.RuntimeInstalled
 	}
 
+	var instanceEnv []model.EnvVariable
+	for _, env := range procEnv {
+		if rule.MatchesProcess(envProcessName(env.Source), "") {
+			instanceEnv = append(instanceEnv, env)
+		}
+	}
 	cfgByPath := map[string]model.ConfigFile{}
 	for key, cand := range cands {
 		if cand.ruleID != rule.ID {
@@ -364,7 +518,7 @@ func (e *Engine) buildInstance(rule rules.Rule, input Input, cands map[string]*r
 			cfgByPath[cfg.Path] = cfg
 		}
 	}
-	if len(cfgByPath) == 0 && !running && len(pkgs) == 0 {
+	if len(cfgByPath) == 0 && !running && len(pkgs) == 0 && len(instanceEnv) == 0 {
 		return model.SoftwareInstance{}, false
 	}
 	configs := make([]model.ConfigFile, 0, len(cfgByPath))
@@ -400,6 +554,7 @@ func (e *Engine) buildInstance(rule rules.Rule, input Input, cands map[string]*r
 		ServiceNames:  serviceNames,
 		PackageNames:  packageNames,
 		ConfigFiles:   configs,
+		Environment:   dedupeEnv(instanceEnv),
 	}
 	if inst.ServiceNames == nil {
 		inst.ServiceNames = []string{}
@@ -578,6 +733,78 @@ func dedupeClean(in []string) []string {
 		out = append(out, clean)
 	}
 	sort.Strings(out)
+	return out
+}
+
+func sensitiveReadableCandidate(cfg model.ConfigFile) bool {
+	if fsutil.IsConfigCandidate(filepath.Base(cfg.Path)) {
+		return true
+	}
+	for _, ev := range cfg.Evidence {
+		switch ev.Type {
+		case model.EvidenceDefaultRule, model.EvidenceConfigPattern, model.EvidenceDirectoryScan:
+			return true
+		}
+	}
+	return false
+}
+
+func dedupeExcluded(in []model.ExcludedPath) []model.ExcludedPath {
+	if len(in) == 0 {
+		return []model.ExcludedPath{}
+	}
+	out := make([]model.ExcludedPath, 0, len(in))
+	var prev model.ExcludedPath
+	for i, v := range in {
+		if i > 0 && v == prev {
+			continue
+		}
+		prev = v
+		out = append(out, v)
+	}
+	return out
+}
+
+func splitEnvironment(in []collector.EnvVariable) ([]model.EnvVariable, []model.EnvVariable) {
+	self := []model.EnvVariable{}
+	proc := []model.EnvVariable{}
+	for _, v := range in {
+		mv := model.EnvVariable{Name: v.Name, Value: v.Value, Source: v.Source, Sensitive: v.Sensitive, Truncated: v.Truncated}
+		if v.Source == "self" {
+			self = append(self, mv)
+		} else {
+			proc = append(proc, mv)
+		}
+	}
+	sort.Slice(self, func(i, j int) bool { return self[i].Name < self[j].Name })
+	return self, proc
+}
+
+func envProcessName(source string) string {
+	parts := strings.Split(source, ":")
+	if len(parts) < 3 || parts[0] != "pid" {
+		return ""
+	}
+	return strings.Join(parts[2:], ":")
+}
+
+func dedupeEnv(in []model.EnvVariable) []model.EnvVariable {
+	seen := map[string]bool{}
+	out := make([]model.EnvVariable, 0, len(in))
+	for _, v := range in {
+		key := v.Source + "\x00" + v.Name
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, v)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Source != out[j].Source {
+			return out[i].Source < out[j].Source
+		}
+		return out[i].Name < out[j].Name
+	})
 	return out
 }
 

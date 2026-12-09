@@ -15,8 +15,17 @@ func Normalize(r model.Report) model.Report {
 	if r.Software == nil {
 		r.Software = []model.SoftwareInstance{}
 	}
+	if r.Environment == nil {
+		r.Environment = []model.EnvVariable{}
+	}
 	if r.Unassociated == nil {
 		r.Unassociated = []model.ConfigFile{}
+	}
+	if r.Excluded == nil {
+		r.Excluded = []model.ExcludedPath{}
+	}
+	if r.SensitiveFindings == nil {
+		r.SensitiveFindings = []model.SensitiveFinding{}
 	}
 	if r.Coverage.Collectors == nil {
 		r.Coverage.Collectors = []model.CollectorStatus{}
@@ -36,6 +45,9 @@ func Normalize(r model.Report) model.Report {
 		}
 		if r.Software[i].ConfigFiles == nil {
 			r.Software[i].ConfigFiles = []model.ConfigFile{}
+		}
+		if r.Software[i].Environment == nil {
+			r.Software[i].Environment = []model.EnvVariable{}
 		}
 		for j := range r.Software[i].ConfigFiles {
 			if r.Software[i].ConfigFiles[j].Evidence == nil {
@@ -108,8 +120,13 @@ func WriteJSON(w io.Writer, report model.Report) error {
 	s.value(report.Complete)
 	s.raw(`,"host":`)
 	s.value(report.Host)
+	s.array("environment", len(report.Environment), func(i int) any { return report.Environment[i] })
 	s.array("software", len(report.Software), func(i int) any { return report.Software[i] })
 	s.array("unassociated_configs", len(report.Unassociated), func(i int) any { return report.Unassociated[i] })
+	s.array("excluded_paths", len(report.Excluded), func(i int) any { return report.Excluded[i] })
+	s.array("sensitive_findings", len(report.SensitiveFindings), func(i int) any { return report.SensitiveFindings[i] })
+	s.raw(`,"sensitive_scan":`)
+	s.value(report.SensitiveScan)
 	s.raw(`,"coverage":`)
 	s.value(report.Coverage)
 	s.raw("}\n")

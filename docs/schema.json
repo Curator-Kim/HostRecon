@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://example.invalid/hostrecon/report-1.0.schema.json",
+  "$id": "https://example.invalid/hostrecon/report-1.1.schema.json",
   "title": "HostRecon report",
   "type": "object",
   "additionalProperties": false,
@@ -10,13 +10,17 @@
     "mode",
     "complete",
     "host",
+    "environment",
     "software",
     "unassociated_configs",
+    "excluded_paths",
+    "sensitive_findings",
+    "sensitive_scan",
     "coverage"
   ],
   "properties": {
     "schema_version": {
-      "const": "1.0"
+      "const": "1.1"
     },
     "tool_version": {
       "type": "string"
@@ -49,6 +53,27 @@
     },
     "coverage": {
       "$ref": "#/$defs/coverage"
+    },
+    "environment": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/env_variable"
+      }
+    },
+    "sensitive_findings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/sensitive_finding"
+      }
+    },
+    "sensitive_scan": {
+      "$ref": "#/$defs/sensitive_scan"
+    },
+    "excluded_paths": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/excluded_path"
+      }
     }
   },
   "$defs": {
@@ -198,7 +223,8 @@
         "executable",
         "service_names",
         "package_names",
-        "config_files"
+        "config_files",
+        "environment"
       ],
       "properties": {
         "instance_id": {
@@ -264,6 +290,12 @@
           "items": {
             "type": "string"
           }
+        },
+        "environment": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/env_variable"
+          }
         }
       }
     },
@@ -276,7 +308,17 @@
       ],
       "properties": {
         "name": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "host",
+            "services",
+            "packages",
+            "environment",
+            "rules",
+            "scanner",
+            "discovery",
+            "sensitive"
+          ]
         },
         "status": {
           "type": "string",
@@ -318,6 +360,132 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "env_variable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "value",
+        "source",
+        "sensitive",
+        "truncated"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "sensitive": {
+          "type": "boolean"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "sensitive_finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "line",
+        "kind",
+        "value",
+        "truncated"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "config_value",
+            "url_userinfo",
+            "private_key_block"
+          ]
+        },
+        "key": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "sensitive_scan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "files_scanned",
+        "files_read",
+        "findings",
+        "truncated",
+        "limit_reached"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "files_scanned": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "files_read": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "findings": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "limit_reached": {
+          "type": "boolean"
+        }
+      }
+    },
+    "excluded_path": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "reason"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "hidden_file",
+            "hidden_directory",
+            "sensitive_file",
+            "excluded_directory"
+          ]
         }
       }
     }

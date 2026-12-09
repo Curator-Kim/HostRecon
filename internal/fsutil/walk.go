@@ -50,12 +50,14 @@ func permissionString(mode os.FileMode) *string {
 
 // WalkOptions scopes a bounded directory walk.
 type WalkOptions struct {
-	Resolver *Resolver
-	Root     string
-	Depth    int
-	Budget   *model.Budget
-	Include  func(name string) bool
-	OnFile   func(WalkedFile)
+	Resolver      *Resolver
+	Root          string
+	Depth         int
+	Budget        *model.Budget
+	Include       func(name string) bool
+	IncludeHidden bool
+	OnExcluded    func(path, reason string)
+	OnFile        func(WalkedFile)
 }
 
 // WalkResult reports discovered files and degradation.
@@ -152,7 +154,12 @@ func Walk(ctx context.Context, opts WalkOptions) WalkResult {
 					continue
 				}
 				if mode.IsDir() {
+					if IsHiddenName(name) && !opts.IncludeHidden {
+						reportExcluded(opts, display, "hidden_directory")
+						continue
+					}
 					if ExcludedDirName(name) {
+						reportExcluded(opts, display, "excluded_directory")
 						continue
 					}
 					if hasDev {
@@ -169,10 +176,15 @@ func Walk(ctx context.Context, opts WalkOptions) WalkResult {
 					}
 					continue
 				}
-				if !mode.IsRegular() || IsSensitiveFile(name) {
+				if !mode.IsRegular() {
+					continue
+				}
+				if IsSensitiveFileForScan(name, opts.IncludeHidden) {
+					reportExcluded(opts, display, "sensitive_file")
 					continue
 				}
 				if opts.Include != nil && !opts.Include(name) {
+					reportExcluded(opts, display, "not_a_config_candidate")
 					continue
 				}
 				wf := WalkedFile{
@@ -223,6 +235,12 @@ func Walk(ctx context.Context, opts WalkOptions) WalkResult {
 		out.Warnings = []string{}
 	}
 	return out
+}
+
+func reportExcluded(opts WalkOptions, path, reason string) {
+	if opts.OnExcluded != nil {
+		opts.OnExcluded(path, reason)
+	}
 }
 
 func deviceID(info os.FileInfo) (uint64, bool) {

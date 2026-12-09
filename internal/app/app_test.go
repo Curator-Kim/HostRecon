@@ -44,7 +44,7 @@ func fixtureWithNginx(t *testing.T, running bool) string {
 func TestVersionHelpAndRuleCommands(t *testing.T) {
 	root := testutil.Root(t)
 	code, out, _ := run(t, context.Background(), root, "--version")
-	if code != 0 || !strings.Contains(out, "hostrecon 0.1.0") {
+	if code != 0 || !strings.Contains(out, "hostrecon 0.2.0") {
 		t.Fatalf("version code=%d out=%s", code, out)
 	}
 	code, out, _ = run(t, context.Background(), root, "--help")
@@ -363,5 +363,144 @@ func TestPermissionLimitedScanIsPartial(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("coverage=%#v", r.Coverage.Collectors)
+	}
+}
+
+func TestCollectEnvCLIMaskingAndReveal(t *testing.T) {
+	root := fixtureWithNginx(t, true)
+	testutil.WriteFile(t, root, "/proc/321/environ", "DB_PASSWORD=topsecret\x00PUBLIC_HOST=example\x00")
+	code, out, errOut := run(t, context.Background(), root, "--mode", "quick", "--format", "json", "--collect-env")
+	if code != 0 && code != model.ExitPartial {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	r := decodeReport(t, out)
+	if !strings.Contains(out, "DB_PASSWORD") || strings.Contains(out, "topsecret") {
+		t.Fatalf("masked env output wrong: %s", out)
+	}
+	found := false
+	for _, env := range r.Environment {
+		_ = env
+	}
+	for _, env := range r.Environment {
+		if env.Name == "DB_PASSWORD" {
+			found = true
+		}
+	}
+	if !found {
+		// process env is attached to software; self env only for native root
+		for _, sw := range r.Software {
+			for _, env := range sw.Environment {
+				if env.Name == "DB_PASSWORD" {
+					found = true
+					if env.Value != nil {
+						t.Fatal("masked value present")
+					}
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("DB_PASSWORD not collected: %+v", r)
+	}
+	if !strings.Contains(out, "PUBLIC_HOST") || !strings.Contains(out, "example") {
+		t.Fatalf("public env missing: %s", out)
+	}
+
+	code, out, errOut = run(t, context.Background(), root, "--mode", "quick", "--format", "json", "--collect-env", "--reveal-env")
+	if code != 0 && code != model.ExitPartial {
+		t.Fatalf("reveal code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "topsecret") {
+		t.Fatalf("reveal did not emit secret: %s", out)
+	}
+}
+
+func TestRevealEnvRequiresCollectEnv(t *testing.T) {
+	root := testutil.Root(t)
+	code, _, _ := run(t, context.Background(), root, "--no-env", "--reveal-env")
+	if code != model.ExitInvalid {
+		t.Fatalf("code=%d", code)
+	}
+}
+
+func TestHiddenDefaultsOnAndCanBeDisabled(t *testing.T) {
+	root := testutil.Root(t)
+	testutil.WriteBasicHost(t, root)
+	testutil.WriteFile(t, root, "/var/lib/dpkg/status", "")
+	testutil.WriteFile(t, root, "/opt/app/.hidden.conf", "x\n")
+	testutil.WriteFile(t, root, "/opt/app/ok.conf", "x\n")
+
+	code, out, errOut := run(t, context.Background(), root, "--mode", "standard", "--format", "json", "--scan-dir", "/opt/app")
+	if code != 0 && code != model.ExitPartial {
+		t.Fatalf("default code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, ".hidden.conf") {
+		t.Fatalf("default run missed hidden config: %s", out)
+	}
+
+	code, out, errOut = run(t, context.Background(), root, "--mode", "standard", "--format", "json", "--scan-dir", "/opt/app", "--no-hidden")
+	if code != 0 && code != model.ExitPartial {
+		t.Fatalf("no-hidden code=%d stderr=%s", code, errOut)
+	}
+	r := decodeReport(t, out)
+	for _, cfg := range r.Unassociated {
+		if strings.HasSuffix(cfg.Path, ".hidden.conf") {
+			t.Fatalf("hidden config discovered with --no-hidden: %s", cfg.Path)
+		}
+	}
+}
+
+func TestAllowSensitiveCLI(t *testing.T) {
+	root := fixtureWithNginx(t, true)
+	testutil.WriteFile(t, root, "/etc/nginx/nginx.conf", "server {}\npassword = \"cli-secret\"\n")
+	code, out, errOut := run(t, context.Background(), root, "--mode", "quick", "--format", "json")
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if strings.Contains(out, "cli-secret") {
+		t.Fatal("secret leaked without opt-in")
+	}
+	code, out, errOut = run(t, context.Background(), root, "--mode", "quick", "--format", "json", "--allow-sensitive")
+	if code != 0 {
+		t.Fatalf("sensitive code=%d stderr=%s", code, errOut)
+	}
+	r := decodeReport(t, out)
+	if !r.SensitiveScan.Enabled || len(r.SensitiveFindings) == 0 {
+		t.Fatalf("sensitive findings missing: %#v", r.SensitiveScan)
+	}
+	if !strings.Contains(out, "cli-secret") {
+		t.Fatal("sensitive value not emitted with opt-in")
+	}
+	for _, c := range r.Coverage.Collectors {
+		if c.Name == "sensitive" && c.Status == "skipped" {
+			t.Fatalf("sensitive collector skipped when enabled")
+		}
+	}
+}
+
+func TestExcludedPathsReported(t *testing.T) {
+	root := testutil.Root(t)
+	testutil.WriteBasicHost(t, root)
+	testutil.WriteFile(t, root, "/var/lib/dpkg/status", "")
+	testutil.WriteFile(t, root, "/opt/app/.env", "DB_PASSWORD=x\n")
+	testutil.WriteFile(t, root, "/opt/app/.hidden/secret.conf", "x\n")
+	testutil.WriteFile(t, root, "/opt/app/server.key", "x\n")
+	testutil.WriteFile(t, root, "/opt/app/ok.conf", "x\n")
+	code, out, errOut := run(t, context.Background(), root, "--mode", "standard", "--format", "json", "--scan-dir", "/opt/app", "--no-hidden")
+	if code != 0 && code != model.ExitPartial {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	r := decodeReport(t, out)
+	if len(r.Excluded) < 3 {
+		t.Fatalf("excluded=%#v", r.Excluded)
+	}
+	reasons := map[string]bool{}
+	for _, e := range r.Excluded {
+		reasons[e.Reason] = true
+	}
+	for _, want := range []string{"hidden_file", "hidden_directory", "sensitive_file"} {
+		if !reasons[want] {
+			t.Fatalf("missing excluded reason %s in %#v", want, r.Excluded)
+		}
 	}
 }
