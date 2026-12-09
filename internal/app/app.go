@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -18,7 +19,7 @@ import (
 	"hostrecon/internal/fsutil"
 	"hostrecon/internal/model"
 	"hostrecon/internal/output"
-	linuxplatform "hostrecon/internal/platform/linux"
+	"hostrecon/internal/platform"
 	"hostrecon/internal/rules"
 	"hostrecon/internal/secret"
 )
@@ -52,7 +53,7 @@ func Run(parent context.Context, args []string, opts Options) int {
 		opts.Stderr = io.Discard
 	}
 	if opts.Root == "" {
-		opts.Root = string(filepath.Separator)
+		opts.Root = fsutil.DefaultRoot()
 	}
 	if opts.Runner == nil {
 		opts.Runner = collector.ExecRunner{}
@@ -183,7 +184,7 @@ func Run(parent context.Context, args []string, opts Options) int {
 	runCtx, cancel := context.WithTimeout(parent, scope.Timeout)
 	defer cancel()
 
-	caps := linuxplatform.Detect(resolver.Root())
+	caps := platform.Detect(resolver.Root())
 	hostEv := collector.CollectHost(resolver.Root(), scope.NoHostname)
 	serviceOpts := collector.ServicesOptions{
 		Root:      resolver.Root(),
@@ -210,7 +211,9 @@ func Run(parent context.Context, args []string, opts Options) int {
 	})
 	var packageEv collector.PackageEvidence
 	packageReason := "quick_mode"
-	if scope.IncludePackages {
+	if scope.IncludePackages && runtime.GOOS == "windows" {
+		packageReason = "unsupported_platform"
+	} else if scope.IncludePackages {
 		packageEv = collector.CollectPackages(runCtx, collector.PackagesOptions{
 			Root:                 resolver.Root(),
 			Runner:               opts.Runner,
@@ -395,7 +398,7 @@ func buildCoverage(scope model.Scope, host collector.HostEvidence, svc collector
 		svcStatus = model.CollectorFailed
 	}
 	cov.Collectors = append(cov.Collectors, model.CollectorStatus{Name: "services", Status: svcStatus, Reason: joinWarnings(svc.Warnings)})
-	if !scope.IncludePackages {
+	if !scope.IncludePackages || pkgReason == "unsupported_platform" {
 		cov.Collectors = append(cov.Collectors, model.CollectorStatus{Name: "packages", Status: model.CollectorSkipped, Reason: pkgReason})
 	} else if pkg.Available {
 		cov.Collectors = append(cov.Collectors, model.CollectorStatus{Name: "packages", Status: model.CollectorCompleted, Reason: pkg.Manager})

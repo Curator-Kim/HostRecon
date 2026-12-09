@@ -19,6 +19,7 @@
 | P8（后续） | 更多规则、Windows/macOS、配置关系、安全基线 | DEFERRED | 按计划不进入 MVP，不扩大数据范围 |
 | v0.2 | 终端去 evidence、环境变量、隐藏文件、可选敏感值提取 | DONE | 新增单元/集成测试、race、schema 1.1 |
 | v0.2.1 | 环境变量终端过滤、敏感高亮、ANSI 颜色 | DONE | 颜色开关、仅敏感环境行输出测试通过 |
+| v0.3.0 | Windows amd64/arm64 构建、主机/服务/进程、规则平台过滤 | DONE | Windows amd64/arm64 交叉构建；PE32+ 检查通过 |
 
 ## 任务记录
 
@@ -209,3 +210,41 @@
   - amd64 `6e403142dafa0f2638a6bc2e6b10923d09b737075728d6d1d100a910ec5c9305`
   - arm64 `f3236423684595b8d516714965ec63c3b7d1ab673a0cbfcabb033f9ef902cc0f`
 - 终端 evidence 仍不打印；颜色只用于 table 输出。
+
+## v0.3.0 Windows 支持记录（2026-12-09）
+
+### 任务：平台适配层
+- 状态：DONE
+- 变更文件：`internal/fsutil/{access,device,root,hidden}_*.go`、`internal/platform/detect.go`、`internal/collector/host_windows.go`、`internal/collector/services_windows.go`
+- 测试命令：`go test ./internal/fsutil ./internal/platform ./internal/collector -count=1`
+- 测试结果：Linux 测试通过；Windows 交叉构建通过。
+- 未解决问题：Windows 卷边界检测未实现。
+
+### 任务：Windows 主机/服务/进程
+- 状态：DONE
+- 变更文件：`internal/collector/host_windows.go`、`internal/collector/services_windows.go`、`internal/collector/services_windows_parse.go`
+- 测试命令：`go test ./internal/collector -count=1`
+- 测试结果：`sc.exe` / `tasklist.exe` 输出解析单元测试通过；Windows 交叉构建通过。
+- 未解决问题：Windows 进程可执行路径未采集；未在 Windows 实机执行。
+
+### 任务：Windows 规则与路径
+- 状态：DONE
+- 变更文件：`internal/rules/rule.go`、`internal/discovery/engine.go`、`internal/fsutil/path.go`
+- 测试命令：`go test ./internal/rules ./internal/discovery ./internal/fsutil -count=1`
+- 测试结果：
+  - `platforms: [windows]` 可加载。
+  - 规则按 `runtime.GOOS` 过滤。
+  - Windows 绝对路径、Windows 模式、`.exe` 进程名测试通过。
+  - Windows 隐藏属性、配置扩展名和系统目录排除已实现。
+- 未解决问题：Windows 内置规则集尚未补充；当前使用外部 Windows 规则与显式目录扫描。
+
+### v0.3.0 构建
+- `./scripts/test.sh`：通过；语句总覆盖率 75.3%。
+- `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -mod=vendor ./...`：通过。
+- `./scripts/build.sh`：通过。
+- 产物与 SHA-256：
+  - `dist/hostrecon-linux-amd64`：`3cb627e01dfaae57bbc29f66e8f064bdb9c3352f10246e2a7068a55220fad0fb`
+  - `dist/hostrecon-linux-arm64`：`f1dee2df5659fb0d70ca7e5f546935d2bef69e69efcbfeee96aeef89ee852556`
+  - `dist/hostrecon-windows-amd64.exe`：`7bf0299d20aafe8d66361d9b7ec999966cf3f296aac4c398e277864483c82933`
+  - `dist/hostrecon-windows-arm64.exe`：`86e71431aae563d67255d9c0c4d20c2df5fb688ac70e44aa1bed7b7a16c39037`
+- Windows 产物经 `file` 确认为 PE32+；未在 Windows 实机执行。

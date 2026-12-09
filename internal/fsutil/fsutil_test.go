@@ -222,3 +222,16 @@ func TestHiddenScanHelpers(t *testing.T) {
 		t.Fatal("hidden name detection wrong")
 	}
 }
+
+func TestWindowsConfigNamesAndSystemDirs(t *testing.T) {
+	for _, name := range []string{"web.config", "app.config", "applicationHost.config"} {
+		if !fsutil.IsConfigCandidate(name) {
+			t.Fatalf("%s should be a config candidate", name)
+		}
+	}
+	for _, dir := range []string{"System32", "WinSxS", "$Recycle.Bin", "System Volume Information"} {
+		if !fsutil.ExcludedDirName(dir) {
+			t.Fatalf("%s should be excluded", dir)
+		}
+	}
+}

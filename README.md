@@ -10,8 +10,8 @@ HostRecon 是一个面向**获得明确授权的 Linux 主机**的离线、只�
 
 本仓库已实现 PLAN.md 中 P0–P7 的 MVP 范围：
 
-- Go CLI：`hostrecon`，版本 `0.2.1`，JSON schema `1.1`。
-- Linux amd64/arm64 交叉构建脚本与本地 amd64 实际执行验证。
+- Go CLI：`hostrecon`，版本 `0.3.0`，JSON schema `1.1`。
+- Linux amd64/arm64 与 Windows amd64/arm64 构建；Linux amd64 已实际执行验证。
 - 30 条内嵌 YAML 软件规则，支持外部规则目录、严格校验与显式 ID 覆盖。
 - Linux 主机信息、systemd 运行单元、`/proc` 进程身份、dpkg/RPM 包元数据采集。
 - 默认环境变量采集（敏感值默认掩码，可用 `--no-env` 关闭）。
@@ -55,6 +55,8 @@ go test -race ./...
 mkdir -p dist
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=vendor -trimpath -buildvcs=false -o dist/hostrecon-linux-amd64 ./cmd/hostrecon
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=vendor -trimpath -buildvcs=false -o dist/hostrecon-linux-arm64 ./cmd/hostrecon
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -mod=vendor -trimpath -buildvcs=false -o dist/hostrecon-windows-amd64.exe ./cmd/hostrecon
+CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -mod=vendor -trimpath -buildvcs=false -o dist/hostrecon-windows-arm64.exe ./cmd/hostrecon
 ```
 
 或使用交付脚本：
@@ -207,7 +209,11 @@ hostrecon --mode standard --scan-dir /opt/approved-app --allow-sensitive -o sens
 
 ## 10. 已知限制
 
-- 仅实现 Linux 本地扫描；Windows/macOS、386、ARMv5/ARMv7 未在目标实机验证。
+- Linux 本地扫描已实现；Windows amd64/arm64 已实现交叉构建，未在 Windows 实机执行验证。
+- Windows 包管理器采集标记为 `unsupported_platform`；服务/进程通过固定参数的 `sc.exe` 与 `tasklist.exe` 获取。
+- Windows 默认规则为平台过滤后的规则集；内置 Linux 规则不会在 Windows 激活。可使用 `platforms: [windows]` 的外部规则与显式 `--scan-dir`。
+- Windows 隐藏文件同时识别 dotfile 与文件隐藏属性；Windows 挂载边界检测未实现。
+- macOS、386、ARMv5/ARMv7 未在目标实机验证。
 - systemd 仅在当前根文件系统且 `/run/systemd/system` 存在时启用；其他 init 系统退化为 `/proc` 进程身份与路径规则。
 - Debian/dpkg 直接解析本地 status；RPM 使用固定参数命令查询。无包管理器时模块降级，其他模块继续。
 - `active` 是启发式：运行证据 + 已知/包登记配置路径，不保证磁盘内容与内存中实际加载内容一致。
@@ -237,9 +243,31 @@ hostrecon --mode standard --scan-dir /opt/approved-app --allow-sensitive -o sens
 
 项目结构遵循 PLAN.md：`cmd/`、`internal/{app,model,collector,discovery,rules,platform,fsutil,output,testutil}`、`testdata/`、`tests/integration/`、`scripts/`、`docs/`、`examples/`。平台相关能力封装在 collector/fsutil 的 Linux 实现中。
 
+## 12.1 Windows 支持
+
+支持目标：
+
+- `windows/amd64`
+- `windows/arm64`
+
+已实现：
+
+- 主机信息：Windows 版本、架构、主机名。
+- 服务/进程：`sc.exe query ...` 与 `tasklist.exe /FO CSV /NH`。
+- 显式 `--scan-dir`、隐藏文件/隐藏属性、环境变量、JSON/彩色终端。
+- 外部规则可使用 `platforms: [windows]` 与 Windows 绝对路径。
+- 包管理器采集在 Windows 标记为 `unsupported_platform`，不阻塞其他模块。
+
+限制：
+
+- Windows 二进制未在 Windows 实机执行验证。
+- Windows 进程可执行路径未采集，进程关联主要依赖镜像名。
+- Windows 挂载/卷边界检测未实现。
+- 内置 30 条规则为 Linux 规则；Windows 使用外部 Windows 规则或显式目录扫描。
+
 ## 13. 版本
 
-- HostRecon: `0.2.1`
+- HostRecon: `0.3.0`
 - JSON schema: `1.1`
 - 规则 schema: `1`
 - 开发验证 Go: `1.26.7 linux/amd64`

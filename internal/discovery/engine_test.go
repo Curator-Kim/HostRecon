@@ -416,3 +416,16 @@ func TestEnvironmentAssociation(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+func TestRulesAreFilteredByRuntimePlatform(t *testing.T) {
+	root := testutil.Root(t)
+	testutil.WriteFile(t, root, "/etc/winapp/winapp.conf", "x\n")
+	winRule := rules.Rule{
+		SchemaVersion: 1, ID: "winonly", Name: "WinOnly", Category: "system",
+		Platforms: []string{"windows"}, DefaultConfigs: []string{"/etc/winapp/winapp.conf"},
+	}
+	res := runEngine(t, root, []rules.Rule{winRule}, model.Scope{Mode: model.ModeQuick}, discovery.Input{})
+	if findSoftware(res, "winonly") != nil {
+		t.Fatalf("windows-only rule active on non-windows runtime: %#v", res.Software)
+	}
+}

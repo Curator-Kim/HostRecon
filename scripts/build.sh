@@ -29,14 +29,16 @@ GO_VERSION="$(${GO_BIN} version)"
 HOST="$(${GO_BIN} env GOOS)/$(${GO_BIN} env GOARCH)"
 
 build_one() {
-  local arch="$1"
-  local out="dist/hostrecon-linux-${arch}"
-  echo "== build linux/${arch} =="
-  CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" ${GO_BIN} build -trimpath -buildvcs=false -mod=vendor -o "${out}" ./cmd/hostrecon
+  local goos="$1" arch="$2" ext="$3"
+  local out="dist/hostrecon-${goos}-${arch}${ext}"
+  echo "== build ${goos}/${arch} =="
+  CGO_ENABLED=0 GOOS="${goos}" GOARCH="${arch}" ${GO_BIN} build -trimpath -buildvcs=false -mod=vendor -o "${out}" ./cmd/hostrecon
 }
 
-build_one amd64
-build_one arm64
+build_one linux amd64 ""
+build_one linux arm64 ""
+build_one windows amd64 ".exe"
+build_one windows arm64 ".exe"
 
 chmod 0755 dist/hostrecon-linux-amd64 dist/hostrecon-linux-arm64
 
@@ -53,10 +55,12 @@ elif command -v qemu-aarch64 >/dev/null 2>&1; then
   fi
 fi
 
-(cd dist && sha256sum hostrecon-linux-amd64 hostrecon-linux-arm64 > SHA256SUMS)
+(cd dist && sha256sum   hostrecon-linux-amd64   hostrecon-linux-arm64   hostrecon-windows-amd64.exe   hostrecon-windows-arm64.exe > SHA256SUMS)
 
 AMD64_SHA="$(sha256sum dist/hostrecon-linux-amd64 | awk '{print $1}')"
 ARM64_SHA="$(sha256sum dist/hostrecon-linux-arm64 | awk '{print $1}')"
+WIN_AMD64_SHA="$(sha256sum dist/hostrecon-windows-amd64.exe | awk '{print $1}')"
+WIN_ARM64_SHA="$(sha256sum dist/hostrecon-windows-arm64.exe | awk '{print $1}')"
 
 cat > dist/build-info.txt <<INFO
 HostRecon build record
@@ -74,7 +78,15 @@ target=linux/arm64
 artifact=dist/hostrecon-linux-arm64
 sha256=${ARM64_SHA}
 execution=${ARM64_EXEC}
-note=Cross-compilation success does not establish execution compatibility on arm64 hardware.
+target=windows/amd64
+artifact=dist/hostrecon-windows-amd64.exe
+sha256=${WIN_AMD64_SHA}
+execution=not executed: requires a Windows host or Wine
+target=windows/arm64
+artifact=dist/hostrecon-windows-arm64.exe
+sha256=${WIN_ARM64_SHA}
+execution=not executed: requires a Windows on ARM host
+note=Cross-compilation success does not establish execution compatibility on arm64 or Windows hardware.
 INFO
 
 echo "== artifacts =="

@@ -29,7 +29,7 @@ config_filenames:
 | `id` | 是 | `^[a-z][a-z0-9_-]{1,63}$`，全局唯一 |
 | `name` | 是 | 非空 |
 | `category` | 是 | `web_server` / `database` / `middleware` / `system` / `container` |
-| `platforms` | 是 | MVP 仅允许 `linux` |
+| `platforms` | 是 | 允许 `linux` / `windows` |
 | `service_names` | 否 | 支持 `.service` 后缀归一化和 `*` 模板匹配 |
 | `package_names` | 否 | 支持 `*` glob；大小写不敏感 |
 | `process_names` | 否 | 匹配 `/proc/<pid>/comm` 或可执行文件 basename，不使用完整命令行 |
@@ -78,6 +78,14 @@ config_filenames:
 ## 5.1 可选内容提取
 
 `--allow-sensitive` 仅作用于已发现、可读的普通配置文件，提取 key/password/token 类字段、URL 内嵌凭据和私钥块起始行。限制：2,000 文件、单文件 256 KiB、单值 1,024 字节、500 findings。**默认关闭**；报告中 `sensitive_findings` 与 `sensitive_scan` 记录结果和限制状态。
+
+## 5.2 Windows 规则
+
+- 外部规则可声明 `platforms: [windows]`。
+- 默认路径和模式支持 Windows 绝对路径。
+- 进程名匹配自动忽略 `.exe` 后缀。
+- 内置 30 条规则为 Linux 规则，在 Windows 运行时按平台过滤，不参与发现。
+- Windows 包管理器采集标记为 `unsupported_platform`。
 
 ## 6. 内置规则清单（30）
 

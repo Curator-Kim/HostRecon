@@ -74,7 +74,8 @@ CLI 参数/范围校验
 
 ## 6. 可选数据采集
 
-- 环境变量采集默认开启：当前进程环境 + 规则匹配进程的 `/proc/<pid>/environ`；敏感变量默认值为 `null`，`--reveal-env` 后才输出明文，`--no-env` 关闭。
+- Linux：环境变量采集默认开启：当前进程环境 + 规则匹配进程的 `/proc/<pid>/environ`；Windows 仅采集当前进程环境。敏感变量默认值为 `null`，`--reveal-env` 后才输出明文，`--no-env` 关闭。
+- Windows：服务/进程使用 `sc.exe`、`tasklist.exe`；包管理器标记 `unsupported_platform`；规则按 `windows` 平台过滤。
 - 隐藏文件发现默认开启：仅影响 `--scan-dir` 遍历，允许 `.env`、`.hidden.conf` 等配置候选；凭证、私钥、备份、数据库、日志仍排除，`--no-hidden` 关闭。
 - `--allow-sensitive`：只读取已发现且 `check_status=ok`、`readable=true` 的配置候选；最多 2,000 文件、单文件 256 KiB、单值 1,024 字节、500 findings。实现见 `internal/secret`。
 - 敏感提取不跟随符号链接，不读取设备/FIFO，不扩大扫描范围。

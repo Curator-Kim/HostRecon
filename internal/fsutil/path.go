@@ -90,7 +90,7 @@ func (r *Resolver) Real(display string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if r.root == string(filepath.Separator) {
+	if isVolumeRoot(r.root) {
 		return clean, nil
 	}
 	rel := strings.TrimPrefix(clean, string(filepath.Separator))
@@ -104,8 +104,8 @@ func (r *Resolver) Display(realPath string) string {
 		return filepath.ToSlash(realPath)
 	}
 	abs = filepath.Clean(abs)
-	if r.root == string(filepath.Separator) {
-		return filepath.ToSlash(abs)
+	if isVolumeRoot(r.root) {
+		return filepath.Clean(abs)
 	}
 	rel, err := filepath.Rel(r.root, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -124,11 +124,15 @@ func IsWithin(path, root string) bool {
 	}
 	path = filepath.Clean(path)
 	root = filepath.Clean(root)
-	if path == root {
+	if strings.EqualFold(path, root) {
 		return true
 	}
-	if root == string(filepath.Separator) {
-		return strings.HasPrefix(path, string(filepath.Separator))
+	if isVolumeRoot(root) {
+		sep := string(filepath.Separator)
+		return strings.HasPrefix(strings.ToLower(path), strings.ToLower(root)) || strings.HasPrefix(path, sep)
+	}
+	if filepath.VolumeName(root) != "" {
+		return strings.HasPrefix(strings.ToLower(path), strings.ToLower(root+string(filepath.Separator)))
 	}
 	return strings.HasPrefix(path, root+string(filepath.Separator))
 }
@@ -151,10 +155,11 @@ func TopLevelForbidden(display string) bool {
 	if err != nil {
 		return true
 	}
-	if clean == "/" {
+	if clean == "/" || isVolumeRoot(clean) {
 		return true
 	}
-	parts := strings.Split(strings.TrimPrefix(clean, "/"), "/")
+	slash := filepath.ToSlash(clean)
+	parts := strings.Split(strings.TrimPrefix(slash, "/"), "/")
 	if len(parts) == 0 {
 		return true
 	}
@@ -183,7 +188,9 @@ func ExcludedDirName(name string) bool {
 		".config", ".local", ".m2", ".gradle", ".cargo", ".rustup",
 		"node_modules", "vendor", "lost+found", "backups", "backup",
 		".cache", "cache", "snap", "proc", "sys", "dev",
-		"tmp", "temp", "log", "logs", "private", "secrets", "credentials":
+		"tmp", "temp", "log", "logs", "private", "secrets", "credentials",
+		"windows", "system32", "syswow64", "winsxs", "$recycle.bin",
+		"recovery", "system volume information":
 		return true
 	}
 	return false
@@ -213,7 +220,7 @@ func IsSensitiveFile(name string) bool {
 		".dist", ".example", ".sample", ".default", ".dpkg-dist",
 		".rpmnew", ".rpmsave", ".disabled", ".key", ".pem", ".p12", ".pfx",
 		".crt", ".cer", ".der", ".jks", ".keystore", ".sqlite", ".sqlite3",
-		".db", ".sql", ".dump", ".log",
+		".db", ".sql", ".dump", ".log", ".evtx", ".reg",
 	} {
 		if strings.HasSuffix(lower, suffix) {
 			return true
@@ -295,7 +302,7 @@ func IsSensitiveFileForScan(name string, includeHidden bool) bool {
 		".dist", ".example", ".sample", ".default", ".dpkg-dist",
 		".rpmnew", ".rpmsave", ".disabled", ".key", ".pem", ".p12", ".pfx",
 		".crt", ".cer", ".der", ".jks", ".keystore", ".sqlite", ".sqlite3",
-		".db", ".sql", ".dump", ".log",
+		".db", ".sql", ".dump", ".log", ".evtx", ".reg",
 	} {
 		if strings.HasSuffix(base, suffix) {
 			return true
@@ -330,7 +337,7 @@ func IsConfigCandidate(name string) bool {
 		"application.properties", "daemon.json", "hosts", "resolv.conf":
 		return true
 	}
-	for _, ext := range []string{".conf", ".cfg", ".ini", ".yaml", ".yml", ".toml", ".properties", ".xml", ".json"} {
+	for _, ext := range []string{".conf", ".config", ".cfg", ".ini", ".yaml", ".yml", ".toml", ".properties", ".xml", ".json"} {
 		if strings.HasSuffix(lower, ext) {
 			return true
 		}
@@ -425,11 +432,7 @@ func (r *Resolver) CheckRegular(display string, allowedRoots []string) CheckResu
 
 	res.Regular = true
 	res.State = CheckOK
-	if err := syscall.Access(realPath, 4 /* R_OK */); err == nil {
-		res.Readable = boolPtr(true)
-	} else if errors.Is(err, syscall.EACCES) {
-		res.Readable = boolPtr(false)
-	}
+	res.Readable = checkReadable(realPath)
 	return res
 }
 

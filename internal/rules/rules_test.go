@@ -75,7 +75,7 @@ func TestRuleValidationRejectsUnsafeAndUnknown(t *testing.T) {
 		func(r *Rule) { r.SchemaVersion = 2 },
 		func(r *Rule) { r.ID = "Bad ID" },
 		func(r *Rule) { r.Category = "other" },
-		func(r *Rule) { r.Platforms = []string{"windows"} },
+		func(r *Rule) { r.Platforms = []string{"plan9"} },
 		func(r *Rule) { r.DefaultConfigs = []string{"etc/custom.conf"} },
 		func(r *Rule) { r.DefaultConfigs = []string{"/etc/../etc/custom.conf"} },
 		func(r *Rule) { r.ConfigPatterns = []string{"/etc/**/x.conf"} },
@@ -215,5 +215,31 @@ func TestExternalRuleRejectsSpecialFilesAndSymlinks(t *testing.T) {
 	}
 	if len(res.Warnings) < 2 {
 		t.Fatalf("expected skip warnings, got %v", res.Warnings)
+	}
+}
+
+func TestWindowsRuleAndPlatformSupport(t *testing.T) {
+	r := Rule{
+		SchemaVersion: 1, ID: "win-app", Name: "Windows App", Category: "system",
+		Platforms:       []string{"windows"},
+		DefaultConfigs:  []string{`C:\ProgramData\WinApp\app.conf`},
+		ConfigPatterns:  []string{`C:\ProgramData\WinApp\conf.d\*.conf`},
+		ConfigFilenames: []string{"app.conf"},
+		ProcessNames:    []string{"winapp"},
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("windows rule rejected: %v", err)
+	}
+	if !r.SupportsOS("windows") || r.SupportsOS("linux") {
+		t.Fatal("platform support mismatch")
+	}
+	if !r.MatchesProcess("WINAPP.EXE", "") {
+		t.Fatal(".exe process name not matched")
+	}
+	if err := (&Rule{
+		SchemaVersion: 1, ID: "bad-win", Name: "Bad", Category: "system",
+		Platforms: []string{"windows"}, ConfigPatterns: []string{`C:\ProgramData\**\*.conf`},
+	}).Validate(); err == nil {
+		t.Fatal("recursive Windows pattern accepted")
 	}
 }

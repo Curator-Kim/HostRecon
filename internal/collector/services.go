@@ -1,24 +1,17 @@
+//go:build linux
+
 package collector
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 )
-
-// ServicesOptions scopes local service/process metadata collection.
-type ServicesOptions struct {
-	Root         string
-	Runner       Runner
-	Systemctl    bool
-	MaxProcesses int
-}
 
 // CollectServices reads systemd running-unit names when enabled and /proc
 // process identity. It never reads /proc/<pid>/cmdline or environ.
@@ -100,19 +93,6 @@ func CollectServices(ctx context.Context, opts ServicesOptions) ServiceEvidence 
 		return ev.Processes[i].Name < ev.Processes[j].Name
 	})
 	return ev
-}
-
-func readSmallText(path string, limit int64) string {
-	f, err := os.Open(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, limit))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
 }
 
 // ErrNoProcessMetadata marks a non-fatal missing proc filesystem.

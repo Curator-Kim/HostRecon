@@ -153,8 +153,9 @@ func Walk(ctx context.Context, opts WalkOptions) WalkResult {
 				if mode&os.ModeSymlink != 0 {
 					continue
 				}
+				hidden := IsHiddenName(name) || isHiddenInfo(info)
 				if mode.IsDir() {
-					if IsHiddenName(name) && !opts.IncludeHidden {
+					if hidden && !opts.IncludeHidden {
 						reportExcluded(opts, display, "hidden_directory")
 						continue
 					}
@@ -179,6 +180,10 @@ func Walk(ctx context.Context, opts WalkOptions) WalkResult {
 				if !mode.IsRegular() {
 					continue
 				}
+				if hidden && !opts.IncludeHidden {
+					reportExcluded(opts, display, "hidden_file")
+					continue
+				}
 				if IsSensitiveFileForScan(name, opts.IncludeHidden) {
 					reportExcluded(opts, display, "sensitive_file")
 					continue
@@ -194,11 +199,7 @@ func Walk(ctx context.Context, opts WalkOptions) WalkResult {
 					Size:        info.Size(),
 					Permissions: permissionString(mode),
 				}
-				if err := syscall.Access(realPath, 4 /* R_OK */); err == nil {
-					wf.Readable = sharedBool(true)
-				} else if errors.Is(err, syscall.EACCES) {
-					wf.Readable = sharedBool(false)
-				}
+				wf.Readable = checkReadable(realPath)
 				if opts.OnFile != nil {
 					opts.OnFile(wf)
 				} else {
@@ -241,14 +242,6 @@ func reportExcluded(opts WalkOptions, path, reason string) {
 	if opts.OnExcluded != nil {
 		opts.OnExcluded(path, reason)
 	}
-}
-
-func deviceID(info os.FileInfo) (uint64, bool) {
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return 0, false
-	}
-	return uint64(st.Dev), true
 }
 
 // ConfigNameMatcher reports whether a base name is a supported config candidate.

@@ -25,6 +25,14 @@ func (ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte,
 	return cmd.Output()
 }
 
+// ServicesOptions scopes local service/process metadata collection.
+type ServicesOptions struct {
+	Root         string
+	Runner       Runner
+	Systemctl    bool
+	MaxProcesses int
+}
+
 // ServiceEvidence contains running unit names and deduplicated process
 // identity. No command line or environment is captured.
 type ServiceEvidence struct {

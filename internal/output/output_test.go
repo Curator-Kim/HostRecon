@@ -85,7 +85,7 @@ func TestWriteTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := buf.String()
-	for _, want := range []string{"HostRecon 0.2.1", "COMPLETE", "[nginx] Nginx", "/etc/nginx/nginx.conf", "active"} {
+	for _, want := range []string{"HostRecon 0.3.0", "COMPLETE", "[nginx] Nginx", "/etc/nginx/nginx.conf", "active"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q in %s", want, s)
 		}

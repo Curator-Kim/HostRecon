@@ -44,7 +44,7 @@ func fixtureWithNginx(t *testing.T, running bool) string {
 func TestVersionHelpAndRuleCommands(t *testing.T) {
 	root := testutil.Root(t)
 	code, out, _ := run(t, context.Background(), root, "--version")
-	if code != 0 || !strings.Contains(out, "hostrecon 0.2.1") {
+	if code != 0 || !strings.Contains(out, "hostrecon 0.3.0") {
 		t.Fatalf("version code=%d out=%s", code, out)
 	}
 	code, out, _ = run(t, context.Background(), root, "--help")

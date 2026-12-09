@@ -23,6 +23,11 @@ var Categories = map[string]bool{
 	"container":  true,
 }
 
+var supportedPlatforms = map[string]bool{
+	"linux":   true,
+	"windows": true,
+}
+
 // Rule is the declarative discovery contract. Unknown YAML fields are rejected
 // by the loader, including any attempt to add command/script fields.
 type Rule struct {
@@ -74,7 +79,7 @@ func (r *Rule) Validate() error {
 		return fmt.Errorf("platforms is required")
 	}
 	for _, p := range r.Platforms {
-		if p != "linux" {
+		if !supportedPlatforms[strings.ToLower(p)] {
 			return fmt.Errorf("unsupported platform %q", p)
 		}
 	}
@@ -119,7 +124,13 @@ func (r *Rule) Validate() error {
 		}
 	}
 	for _, p := range r.ConfigPatterns {
-		if _, err := fsutil.CleanPattern(p); err != nil {
+		var err error
+		if isWindowsAbsPath(p) {
+			err = validateWindowsPattern(p)
+		} else {
+			_, err = fsutil.CleanPattern(p)
+		}
+		if err != nil {
 			return fmt.Errorf("config_patterns %q: %w", p, err)
 		}
 		if fsutil.IsSensitivePath(p) {
@@ -153,6 +164,23 @@ func validateConfigPath(p string) (string, error) {
 	if fsutil.HasControl(p) {
 		return "", fmt.Errorf("path contains control characters")
 	}
+	if isWindowsAbsPath(p) {
+		norm := strings.ReplaceAll(p, "\\", "/")
+		clean := path.Clean(norm)
+		if clean != norm {
+			return "", fmt.Errorf("path must be clean")
+		}
+		parts := strings.Split(strings.TrimPrefix(clean, "/"), "/")
+		for _, part := range parts {
+			if part == ".." {
+				return "", fmt.Errorf("path traversal is not allowed")
+			}
+		}
+		if len(parts) < 2 {
+			return "", fmt.Errorf("root path is not a config file")
+		}
+		return p, nil
+	}
 	if !strings.HasPrefix(p, "/") {
 		return "", fmt.Errorf("path must be absolute")
 	}
@@ -169,6 +197,45 @@ func validateConfigPath(p string) (string, error) {
 		return "", fmt.Errorf("root path is not a config file")
 	}
 	return clean, nil
+}
+
+func validateWindowsPattern(p string) error {
+	if p == "" || len(p) > 4096 || fsutil.HasControl(p) {
+		return fmt.Errorf("invalid Windows pattern")
+	}
+	for _, ch := range p {
+		switch ch {
+		case '?', '[', ']', '{', '}', '`', '$', ';', '|', '&', '>', '<', '(', ')':
+			return fmt.Errorf("unsupported pattern character %q", ch)
+		}
+	}
+	if strings.Contains(p, "**") {
+		return fmt.Errorf("recursive glob is not allowed")
+	}
+	norm := strings.ReplaceAll(p, "\\", "/")
+	for _, part := range strings.Split(norm, "/") {
+		if part == ".." {
+			return fmt.Errorf("pattern traversal is not allowed")
+		}
+	}
+	return nil
+}
+
+func isWindowsAbsPath(p string) bool {
+	if len(p) >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '\\' || p[2] == '/') {
+		return true
+	}
+	return strings.HasPrefix(p, `\\`)
+}
+
+// SupportsOS reports whether a rule is enabled for goos.
+func (r Rule) SupportsOS(goos string) bool {
+	for _, p := range r.Platforms {
+		if strings.EqualFold(p, goos) {
+			return true
+		}
+	}
+	return false
 }
 
 func dedupe(in []string) []string {
@@ -224,11 +291,12 @@ func (r Rule) MatchesProcess(name, executable string) bool {
 	candidates := []string{name, path.Base(executable)}
 	for _, c := range candidates {
 		c = strings.ToLower(strings.TrimSpace(c))
+		c = strings.TrimSuffix(c, ".exe")
 		if c == "" || c == "." || c == "/" {
 			continue
 		}
 		for _, p := range r.ProcessNames {
-			if strings.ToLower(p) == c {
+			if strings.TrimSuffix(strings.ToLower(p), ".exe") == c {
 				return true
 			}
 		}

@@ -5,8 +5,10 @@ package discovery
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -80,9 +82,11 @@ func (e *Engine) Discover(ctx context.Context, input Input) Result {
 	if e.Budget == nil {
 		e.Budget = &model.Budget{Max: e.Scope.MaxFiles}
 	}
-	baseRoots := []string{"/etc", "/usr/local/etc"}
+	baseRoots := baseConfigRoots()
 	exactRoots := append([]string{}, baseRoots...)
-	exactRoots = append(exactRoots, "/usr/local", "/opt")
+	if runtime.GOOS != "windows" {
+		exactRoots = append(exactRoots, "/usr/local", "/opt")
+	}
 	exactRoots = append(exactRoots, e.Scope.ScanDirs...)
 	patternRoots := append([]string{}, baseRoots...)
 	patternRoots = append(patternRoots, e.Scope.ScanDirs...)
@@ -92,6 +96,13 @@ func (e *Engine) Discover(ctx context.Context, input Input) Result {
 	patternRoots = dedupeClean(patternRoots)
 	pkgRoots = dedupeClean(pkgRoots)
 	allRoots := dedupeClean(append(append([]string{}, exactRoots...), patternRoots...))
+
+	activeRules := make([]rules.Rule, 0, len(e.Rules))
+	for _, r := range e.Rules {
+		if r.SupportsOS(runtime.GOOS) {
+			activeRules = append(activeRules, r)
+		}
+	}
 
 	ruleCands := map[string]*ruleCandidate{}
 	addCandidate := func(ruleID, display string, ev model.Evidence) {
@@ -110,7 +121,7 @@ func (e *Engine) Discover(ctx context.Context, input Input) Result {
 	patternExpansions := 0
 	patternLimitHit := false
 	patternsDisabled := false
-	for _, rule := range e.Rules {
+	for _, rule := range activeRules {
 		if err := ctx.Err(); err != nil {
 			res.Warnings = append(res.Warnings, "discovery: canceled during rule candidate collection")
 			break
@@ -163,7 +174,7 @@ func (e *Engine) Discover(ctx context.Context, input Input) Result {
 	// Package conffiles only contribute for packages matched by a rule.
 	packageCandidates := 0
 packageLoop:
-	for _, rule := range e.Rules {
+	for _, rule := range activeRules {
 		for _, pkg := range input.Packages.Packages {
 			if !rule.MatchesPackage(pkg.Name) {
 				continue
@@ -213,7 +224,7 @@ packageLoop:
 					return fsutil.ConfigNameMatcherForScan(name, e.Scope.HiddenFiles)
 				},
 				OnExcluded: func(path, reason string) {
-					if reason != "hidden_directory" && reason != "sensitive_file" && reason != "excluded_directory" {
+					if reason != "hidden_file" && reason != "hidden_directory" && reason != "sensitive_file" && reason != "excluded_directory" {
 						return
 					}
 					clean, err := fsutil.Normalize(path)
@@ -232,7 +243,7 @@ packageLoop:
 					}
 					scanSeen[clean] = true
 					matched := false
-					for _, rule := range e.Rules {
+					for _, rule := range activeRules {
 						if !rule.MatchesFilename(file.Name) {
 							continue
 						}
@@ -274,7 +285,7 @@ packageLoop:
 	res.Environment = selfEnv
 
 	// Build one instance per rule. Different rules remain distinct.
-	for _, rule := range e.Rules {
+	for _, rule := range activeRules {
 		inst, ok := e.buildInstance(rule, input, ruleCands, checks, &res, procEnv)
 		if ok {
 			res.Software = append(res.Software, inst)
@@ -806,6 +817,22 @@ func dedupeEnv(in []model.EnvVariable) []model.EnvVariable {
 		return out[i].Name < out[j].Name
 	})
 	return out
+}
+
+func baseConfigRoots() []string {
+	if runtime.GOOS == "windows" {
+		var roots []string
+		for _, env := range []string{"ProgramData", "ProgramFiles", "ProgramFiles(x86)"} {
+			if v := os.Getenv(env); v != "" {
+				roots = append(roots, v)
+			}
+		}
+		if len(roots) == 0 {
+			roots = []string{`C:\ProgramData`, `C:\Program Files`}
+		}
+		return roots
+	}
+	return []string{"/etc", "/usr/local/etc"}
 }
 
 func patternAllowed(pattern string, roots []string) bool {

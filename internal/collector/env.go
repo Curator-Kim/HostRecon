@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,7 +87,7 @@ func CollectEnvironment(ctx context.Context, opts EnvOptions) EnvEvidence {
 		add(name, value, "self")
 	}
 
-	if opts.CollectProcs {
+	if opts.CollectProcs && runtime.GOOS == "linux" {
 		procDir := filepath.Join(opts.Root, "proc")
 		entries, err := os.ReadDir(procDir)
 		if err != nil {

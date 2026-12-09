@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.3.0 - 2026-12-09
+
+### Added
+
+- Windows amd64/arm64 交叉构建目标。
+- Windows 主机版本、架构、主机名采集。
+- Windows 服务/进程采集：固定参数 `sc.exe`、`tasklist.exe`。
+- Windows 隐藏文件属性识别；Windows 配置扩展名与系统目录排除。
+- 外部 Windows 规则支持 `platforms: [windows]`、Windows 绝对路径和 `.exe` 进程名。
+- Windows 包管理器状态明确标记为 `unsupported_platform`。
+
+### Changed
+
+- 平台能力探测拆分为通用 `internal/platform`。
+- 规则按当前操作系统过滤，Linux 内置规则不会在 Windows 激活。
+- 版本升级到 0.3.0；JSON schema 保持 1.1。
+
 ## v0.2.1 - 2026-12-09
 
 ### Changed

@@ -1,7 +1,7 @@
 # 性能与兼容性测试记录
 
 测试日期：2026-12-09（Asia/Shanghai）
-代码版本：HostRecon 0.2.1，schema 1.1（性能样本沿用 0.2.0）
+代码版本：HostRecon 0.3.0，schema 1.1（性能样本沿用 0.2.0）
 > 说明：本轮样本在 v0.2.0 默认配置下采集（环境变量与隐藏候选默认开启，敏感配置提取默认关闭）。
 测试人：开发智能体（自动化执行）
 
@@ -69,6 +69,8 @@ v0.2.0 默认启用环境变量采集与隐藏候选发现，`--allow-sensitive`
 |---|---|---|
 | linux/amd64 | `dist/hostrecon-linux-amd64` | 构建成功；本机执行 `--version` 成功；静态链接 ELF x86-64 |
 | linux/arm64 | `dist/hostrecon-linux-arm64` | 交叉构建成功；静态链接 ELF aarch64；**未在 arm64 实机/qemu 执行** |
+| windows/amd64 | `dist/hostrecon-windows-amd64.exe` | 交叉构建成功；PE32+ x86-64；**未在 Windows 实机执行** |
+| windows/arm64 | `dist/hostrecon-windows-arm64.exe` | 交叉构建成功；PE32+ ARM64；**未在 Windows on ARM 实机执行** |
 
 SHA-256、编译器版本、构建时间和执行验证状态记录在 `dist/build-info.txt` 与 `dist/SHA256SUMS`。
 
