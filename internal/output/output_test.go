@@ -85,7 +85,7 @@ func TestWriteTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := buf.String()
-	for _, want := range []string{"HostRecon 0.2.0", "COMPLETE", "[nginx] Nginx", "/etc/nginx/nginx.conf", "active"} {
+	for _, want := range []string{"HostRecon 0.2.1", "COMPLETE", "[nginx] Nginx", "/etc/nginx/nginx.conf", "active"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q in %s", want, s)
 		}
@@ -137,10 +137,16 @@ func TestTerminalEnvironmentMasking(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := buf.String()
-	for _, want := range []string{"Environment (2)", "<masked>", "/root", "Environment: nginx", "API_TOKEN", "Excluded paths", "hidden_file", "Sensitive findings"} {
+	for _, want := range []string{"Sensitive environment (1)", "<masked>", "DB_PASSWORD", "Sensitive environment: nginx", "API_TOKEN", "Excluded paths", "hidden_file", "Sensitive findings"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q in %s", want, s)
 		}
+	}
+	if strings.Contains(s, "HOME") || strings.Contains(s, "/root") {
+		t.Fatalf("non-sensitive environment printed: %s", s)
+	}
+	if strings.Contains(s, "\x1b") {
+		t.Fatalf("color emitted by plain writer: %s", s)
 	}
 }
 
@@ -158,5 +164,27 @@ func TestJSONEnvironmentAndSensitiveFields(t *testing.T) {
 		if !strings.Contains(buf.String(), want) {
 			t.Fatalf("missing %s in %s", want, buf.String())
 		}
+	}
+}
+
+func TestTerminalColorHighlightsSensitive(t *testing.T) {
+	r := sampleReport()
+	r.Environment = []model.EnvVariable{{Name: "DB_PASSWORD", Source: "self", Sensitive: true}}
+	r.Software[0].Environment = []model.EnvVariable{{Name: "API_TOKEN", Source: "pid:42:nginx", Sensitive: true}}
+	r.SensitiveScan = model.SensitiveScan{Enabled: true, FilesRead: 1, Findings: 1}
+	r.SensitiveFindings = []model.SensitiveFinding{{Path: "/etc/nginx/nginx.conf", Line: 2, Kind: "config_value", Key: "password", Value: "secret"}}
+	var buf bytes.Buffer
+	if err := output.WriteTerminalWithOptions(&buf, r, output.TerminalOptions{Color: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := buf.String()
+	if !strings.Contains(s, "\x1b[") {
+		t.Fatalf("color output missing ANSI: %q", s)
+	}
+	if !strings.Contains(s, "\x1b[1m\x1b[91mDB_PASSWORD") {
+		t.Fatalf("sensitive env not highlighted: %q", s)
+	}
+	if !strings.Contains(s, "\x1b[1m\x1b[91mpassword") {
+		t.Fatalf("sensitive finding not highlighted: %q", s)
 	}
 }

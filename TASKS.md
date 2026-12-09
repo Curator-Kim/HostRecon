@@ -2,7 +2,7 @@
 
 > 依据：`HostRecon_PLAN.md`（仓库内以 `PLAN.md` 软链接引用）。
 > 验收原则：未经执行测试的工作不得标记 DONE；部分完成必须记录原因和实际覆盖范围。
-> 最后更新：2026-12-08（Asia/Shanghai）。
+> 最后更新：2026-12-09（Asia/Shanghai）。
 
 ## 总体状态
 
@@ -18,6 +18,7 @@
 | P7 | 集成测试、构建脚本、文档、示例报告 | DONE | amd64 执行验证；arm64 交叉构建；文档与产物齐全 |
 | P8（后续） | 更多规则、Windows/macOS、配置关系、安全基线 | DEFERRED | 按计划不进入 MVP，不扩大数据范围 |
 | v0.2 | 终端去 evidence、环境变量、隐藏文件、可选敏感值提取 | DONE | 新增单元/集成测试、race、schema 1.1 |
+| v0.2.1 | 环境变量终端过滤、敏感高亮、ANSI 颜色 | DONE | 颜色开关、仅敏感环境行输出测试通过 |
 
 ## 任务记录
 
@@ -177,3 +178,34 @@
   - arm64 `abaa7a04ef3fa3420197785d101826a316732e64c2020bef82e9bc5b2457e67c`
 - 终端 evidence 检查：`grep -c evidence` 为 0。
 - 默认行为验证：环境变量默认采集（敏感值掩码），隐藏配置候选默认发现；`--no-env` / `--no-hidden` 可关闭；未使用 `--allow-sensitive` 时配置敏感值不外泄。
+
+## v0.2.1 变更记录（2026-12-09）
+
+### 任务：环境变量终端只打印敏感行
+- 状态：DONE
+- 变更文件：`internal/output/terminal.go`、`internal/output/output_test.go`、`internal/app/app_test.go`
+- 测试命令：`go test ./internal/output ./internal/app -count=1`
+- 测试结果：终端仅输出 `Sensitive environment` 行；普通环境变量（如 `HOME`、`PUBLIC_HOST`）不打印，但 JSON `environment` 仍保留完整采集数据。
+- 未解决问题：无。
+
+### 任务：彩色终端与敏感高亮
+- 状态：DONE
+- 变更文件：`internal/output/terminal.go`、`internal/app/app.go`、`README.md`
+- 新增参数：`--color auto|always|never`，默认 `auto`。
+- 测试命令：`go test ./internal/output ./internal/app -count=1`
+- 测试结果：
+  - `--color=always` 输出 ANSI 颜色；`--color=never` 不输出 ANSI。
+  - JSON 与 `-o` 文件输出不着色。
+  - 敏感环境变量名/值、敏感 finding 使用亮红粗体；标题、状态、覆盖模块使用不同颜色。
+  - 非法颜色值返回退出码 2。
+- 未解决问题：无。
+
+### v0.2.1 验证汇总
+- `./scripts/test.sh`：通过。
+- `go test ./... -count=1`：全部通过。
+- `go test -race ./... -count=1`：全部通过。
+- 覆盖率：语句总覆盖率 75.7%（app 85.2%、collector 81.1%、discovery 80.0%、output 76.8%、rules 75.7%、secret 80.4%、fsutil 72.2%、platform/linux 54.5%）。
+- 构建：
+  - amd64 `6e403142dafa0f2638a6bc2e6b10923d09b737075728d6d1d100a910ec5c9305`
+  - arm64 `f3236423684595b8d516714965ec63c3b7d1ab673a0cbfcabb033f9ef902cc0f`
+- 终端 evidence 仍不打印；颜色只用于 table 输出。

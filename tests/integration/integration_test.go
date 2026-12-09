@@ -56,7 +56,7 @@ func TestBinaryCLIAndScopedScan(t *testing.T) {
 	}
 
 	code, out, errOut := run("--version")
-	if code != 0 || !strings.Contains(out, "hostrecon 0.2.0") {
+	if code != 0 || !strings.Contains(out, "hostrecon 0.2.1") {
 		t.Fatalf("version code=%d out=%q err=%q", code, out, errOut)
 	}
 	code, out, errOut = run("--validate-rules")

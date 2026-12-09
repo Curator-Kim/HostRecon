@@ -5,7 +5,7 @@ const (
 	// SchemaVersion is the JSON report schema version.
 	SchemaVersion = "1.1"
 	// ToolVersion is the HostRecon release version.
-	ToolVersion = "0.2.0"
+	ToolVersion = "0.2.1"
 )
 
 // Execution modes.

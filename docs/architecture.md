@@ -27,7 +27,7 @@ CLI 参数/范围校验
 | `internal/fsutil` | fixture 根映射、范围/符号链接检查、受限遍历、隐藏文件策略、glob |
 | `internal/secret` | 显式启用的配置敏感值提取与长度/数量限制 |
 | `internal/discovery` | 候选收集、并发路径检查、证据合并、状态/置信度 |
-| `internal/output` | 稳定 JSON、终端报告 |
+| `internal/output` | 稳定 JSON、彩色终端报告；终端仅打印敏感环境变量行 |
 | `internal/testutil` | 隔离 fixture 构造 |
 | `tests/integration` | 构建真实二进制并执行 CLI/扫描 |
 

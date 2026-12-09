@@ -73,6 +73,7 @@ func Run(parent context.Context, args []string, opts Options) int {
 	maxFiles := fs.Int("max-files", 0, "maximum visited entries (default by mode)")
 	workers := fs.Int("workers", 4, "maximum concurrent workers (1-64)")
 	format := fs.String("format", "table", "output format: table or json")
+	colorMode := fs.String("color", "auto", "color output: auto, always, never")
 	outputPath := fs.String("output", "", "output file (exclusive create, mode 0600)")
 	fs.StringVar(outputPath, "o", "", "alias for --output")
 	rulesDir := fs.String("rules", "", "external rule directory")
@@ -149,6 +150,10 @@ func Run(parent context.Context, args []string, opts Options) int {
 	}
 	if *format != "table" && *format != "json" {
 		fmt.Fprintf(opts.Stderr, "hostrecon: unsupported format %q\n", *format)
+		return model.ExitInvalid
+	}
+	if *colorMode != "auto" && *colorMode != "always" && *colorMode != "never" {
+		fmt.Fprintf(opts.Stderr, "hostrecon: unsupported color mode %q\n", *colorMode)
 		return model.ExitInvalid
 	}
 	if *revealEnv && !scope.CollectEnv {
@@ -244,7 +249,17 @@ func Run(parent context.Context, args []string, opts Options) int {
 	}
 	report = output.Normalize(report)
 
-	if err := writeReport(opts, *outputPath, *format, report); err != nil {
+	colorOn := false
+	switch *colorMode {
+	case "always":
+		colorOn = true
+	case "auto":
+		colorOn = *format == "table" && *outputPath == "" && output.IsTerminal(opts.Stdout)
+	}
+	if *format == "json" {
+		colorOn = false
+	}
+	if err := writeReport(opts, *outputPath, *format, report, colorOn); err != nil {
 		fmt.Fprintf(opts.Stderr, "hostrecon: output failed: %v\n", err)
 		if errors.Is(err, os.ErrExist) {
 			return model.ExitInvalid
@@ -479,12 +494,12 @@ func hasPartialWarning(warnings []string) bool {
 	return false
 }
 
-func writeReport(opts Options, path, format string, report model.Report) error {
+func writeReport(opts Options, path, format string, report model.Report, color bool) error {
 	return writeExclusive(opts, path, func(w io.Writer) error {
 		if format == "json" {
 			return output.WriteJSON(w, report)
 		}
-		return output.WriteTerminal(w, report)
+		return output.WriteTerminalWithOptions(w, report, output.TerminalOptions{Color: color})
 	})
 }
 
@@ -619,6 +634,7 @@ Options:
   --max-files N                Visited-entry budget (default: standard 20000, deep 100000)
   --workers N                  Concurrent workers 1-64 (default 4)
   --format table|json          Output format (default table)
+  --color auto|always|never    ANSI color for table output (default auto)
   -o, --output FILE            Exclusive output file, mode 0600
   --rules DIR                  External YAML rule directory
   --allow-rule-override        Explicitly allow external rule ID replacement

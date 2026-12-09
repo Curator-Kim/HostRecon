@@ -10,7 +10,7 @@ HostRecon 是一个面向**获得明确授权的 Linux 主机**的离线、只�
 
 本仓库已实现 PLAN.md 中 P0–P7 的 MVP 范围：
 
-- Go CLI：`hostrecon`，版本 `0.2.0`，JSON schema `1.1`。
+- Go CLI：`hostrecon`，版本 `0.2.1`，JSON schema `1.1`。
 - Linux amd64/arm64 交叉构建脚本与本地 amd64 实际执行验证。
 - 30 条内嵌 YAML 软件规则，支持外部规则目录、严格校验与显式 ID 覆盖。
 - Linux 主机信息、systemd 运行单元、`/proc` 进程身份、dpkg/RPM 包元数据采集。
@@ -110,6 +110,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=vendor -trimpath -buildvcs=f
 | `--max-files` | 按模式 | 访问条目预算；目录项与 glob 命中共享 |
 | `--workers` | 4 | 并发元数据检查工作者，1–64 |
 | `--format` | `table` | `table` / `json` |
+| `--color` | `auto` | 终端颜色：`auto` / `always` / `never`；JSON 与文件输出不着色 |
 | `-o, --output` | stdout | 独占创建，权限 `0600`；默认不覆盖 |
 | `--rules` | 无 | 外部规则目录 |
 | `--allow-rule-override` | false | 显式允许外部规则替换内置规则 ID |
@@ -142,6 +143,8 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -mod=vendor -trimpath -buildvcs=f
 - 终端输出不再打印逐路径 evidence；证据仍保留在 JSON 中供程序处理。
 - 未知版本为 `null`；不可判断的可读性为 `null`；不存在与权限不足通过 `check_status` 区分。
 - 终端输出按软件实例分组展示路径、状态、置信度与权限，不打印 evidence。
+- 终端环境变量区域只显示敏感 key 行（name/value 高亮），普通环境变量仅保留在 JSON。
+- 表头、关键状态、敏感环境变量和敏感 finding 使用 ANSI 颜色；`--color=auto` 仅在终端自动启用。
 - 完整契约见 [docs/schema.md](docs/schema.md) 与 [docs/schema.json](docs/schema.json)。
 
 ## 7.1 可选采集与敏感数据
@@ -236,7 +239,7 @@ hostrecon --mode standard --scan-dir /opt/approved-app --allow-sensitive -o sens
 
 ## 13. 版本
 
-- HostRecon: `0.2.0`
+- HostRecon: `0.2.1`
 - JSON schema: `1.1`
 - 规则 schema: `1`
 - 开发验证 Go: `1.26.7 linux/amd64`

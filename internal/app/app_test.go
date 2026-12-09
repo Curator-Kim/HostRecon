@@ -44,7 +44,7 @@ func fixtureWithNginx(t *testing.T, running bool) string {
 func TestVersionHelpAndRuleCommands(t *testing.T) {
 	root := testutil.Root(t)
 	code, out, _ := run(t, context.Background(), root, "--version")
-	if code != 0 || !strings.Contains(out, "hostrecon 0.2.0") {
+	if code != 0 || !strings.Contains(out, "hostrecon 0.2.1") {
 		t.Fatalf("version code=%d out=%s", code, out)
 	}
 	code, out, _ = run(t, context.Background(), root, "--help")
@@ -502,5 +502,42 @@ func TestExcludedPathsReported(t *testing.T) {
 		if !reasons[want] {
 			t.Fatalf("missing excluded reason %s in %#v", want, r.Excluded)
 		}
+	}
+}
+
+func TestColorModes(t *testing.T) {
+	root := fixtureWithNginx(t, true)
+	code, out, errOut := run(t, context.Background(), root, "--mode", "quick", "--format", "table", "--color", "always", "--target", "nginx")
+	if code != 0 && code != model.ExitPartial {
+		t.Fatalf("always code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "\x1b[") {
+		t.Fatalf("color always produced no ANSI: %q", out)
+	}
+	code, out, _ = run(t, context.Background(), root, "--mode", "quick", "--format", "table", "--color", "never", "--target", "nginx")
+	if code != 0 && code != model.ExitPartial {
+		t.Fatalf("never code=%d", code)
+	}
+	if strings.Contains(out, "\x1b[") {
+		t.Fatalf("color never produced ANSI: %q", out)
+	}
+	code, _, _ = run(t, context.Background(), root, "--color", "bogus")
+	if code != model.ExitInvalid {
+		t.Fatalf("invalid color code=%d", code)
+	}
+}
+
+func TestTerminalOnlyPrintsSensitiveEnv(t *testing.T) {
+	root := fixtureWithNginx(t, true)
+	testutil.WriteFile(t, root, "/proc/321/environ", "DB_PASSWORD=topsecret\x00PUBLIC_HOST=example\x00")
+	code, out, errOut := run(t, context.Background(), root, "--mode", "quick", "--format", "table", "--color", "never", "--target", "nginx")
+	if code != 0 && code != model.ExitPartial {
+		t.Fatalf("code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "DB_PASSWORD") || !strings.Contains(out, "<masked>") {
+		t.Fatalf("sensitive env missing: %s", out)
+	}
+	if strings.Contains(out, "PUBLIC_HOST") || strings.Contains(out, "example") {
+		t.Fatalf("non-sensitive env printed: %s", out)
 	}
 }
