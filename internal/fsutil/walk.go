@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -257,7 +258,9 @@ func CleanPattern(pattern string) (string, error) {
 	if len(pattern) > 4096 || HasControl(pattern) {
 		return "", fmt.Errorf("pattern is too long or contains control characters")
 	}
-	if !filepath.IsAbs(pattern) {
+	unixAbs := strings.HasPrefix(pattern, "/")
+	winAbs := isWindowsAbsPath(pattern)
+	if !unixAbs && !winAbs {
 		return "", fmt.Errorf("pattern is not absolute")
 	}
 	if strings.Contains(pattern, "**") {
@@ -269,9 +272,47 @@ func CleanPattern(pattern string) (string, error) {
 			return "", fmt.Errorf("unsupported pattern character %q", ch)
 		}
 	}
-	clean := filepath.Clean(pattern)
-	if clean == "." || clean == ".." || strings.Contains(clean, ".."+string(filepath.Separator)) {
+	normalized := pattern
+	if winAbs {
+		normalized = strings.ReplaceAll(pattern, "\\", "/")
+	}
+	// UNC patterns start with //; path.Clean collapses the leading slashes,
+	// so validate traversal manually and preserve the original form.
+	if strings.HasPrefix(normalized, "//") {
+		for _, part := range strings.Split(strings.TrimPrefix(normalized, "//"), "/") {
+			if part == ".." {
+				return "", fmt.Errorf("pattern traversal is not allowed")
+			}
+		}
+		return pattern, nil
+	}
+	clean := path.Clean(normalized)
+	if clean == "." || clean == ".." {
 		return "", fmt.Errorf("pattern traversal is not allowed")
 	}
+	if clean != normalized {
+		return "", fmt.Errorf("pattern must be clean")
+	}
+	for _, part := range strings.Split(clean, "/") {
+		if part == ".." {
+			return "", fmt.Errorf("pattern traversal is not allowed")
+		}
+	}
+	if clean == "/" {
+		return "", fmt.Errorf("pattern root is too broad")
+	}
+	if winAbs && strings.EqualFold(clean, "C:") {
+		return "", fmt.Errorf("pattern root is too broad")
+	}
+	if winAbs {
+		return pattern, nil
+	}
 	return clean, nil
+}
+
+func isWindowsAbsPath(p string) bool {
+	if len(p) >= 3 && ((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':' && (p[2] == '\\' || p[2] == '/') {
+		return true
+	}
+	return strings.HasPrefix(p, `\\`)
 }

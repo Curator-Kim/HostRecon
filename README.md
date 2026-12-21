@@ -10,7 +10,7 @@ HostRecon 是一个面向**获得明确授权的 Linux 主机**的离线、只�
 
 本仓库已实现 PLAN.md 中 P0–P7 的 MVP 范围：
 
-- Go CLI：`hostrecon`，版本 `0.3.0`，JSON schema `1.1`。
+- Go CLI：`hostrecon`，版本 `0.3.1`，JSON schema `1.1`。
 - Linux amd64/arm64 与 Windows amd64/arm64 构建；Linux amd64 已实际执行验证。
 - 30 条内嵌 YAML 软件规则，支持外部规则目录、严格校验与显式 ID 覆盖。
 - Linux 主机信息、systemd 运行单元、`/proc` 进程身份、dpkg/RPM 包元数据采集。
@@ -267,7 +267,7 @@ hostrecon --mode standard --scan-dir /opt/approved-app --allow-sensitive -o sens
 
 ## 13. 版本
 
-- HostRecon: `0.3.0`
+- HostRecon: `0.3.1`
 - JSON schema: `1.1`
 - 规则 schema: `1`
 - 开发验证 Go: `1.26.7 linux/amd64`

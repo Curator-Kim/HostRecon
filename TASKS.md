@@ -20,6 +20,7 @@
 | v0.2 | 终端去 evidence、环境变量、隐藏文件、可选敏感值提取 | DONE | 新增单元/集成测试、race、schema 1.1 |
 | v0.2.1 | 环境变量终端过滤、敏感高亮、ANSI 颜色 | DONE | 颜色开关、仅敏感环境行输出测试通过 |
 | v0.3.0 | Windows amd64/arm64 构建、主机/服务/进程、规则平台过滤 | DONE | Windows amd64/arm64 交叉构建；PE32+ 检查通过 |
+| v0.3.1 | 修复 Windows /etc 模式规则校验 | DONE | 跨平台 CleanPattern 回归测试通过 |
 
 ## 任务记录
 
@@ -248,3 +249,15 @@
   - `dist/hostrecon-windows-amd64.exe`：`7bf0299d20aafe8d66361d9b7ec999966cf3f296aac4c398e277864483c82933`
   - `dist/hostrecon-windows-arm64.exe`：`86e71431aae563d67255d9c0c4d20c2df5fb688ac70e44aa1bed7b7a16c39037`
 - Windows 产物经 `file` 确认为 PE32+；未在 Windows 实机执行。
+
+## v0.3.1 修复记录（2026-12-21）
+
+- 问题：Windows 上启动时，内置 Apache 规则的 `/etc/apache2/conf-enabled/*.conf` 被 `filepath.IsAbs` 判为非绝对路径。
+- 修复：`internal/fsutil/walk.go::CleanPattern` 不再依赖宿主 OS 的 `filepath.IsAbs`，支持 Unix、Windows 盘符与 UNC 绝对模式。
+- 测试：新增 `TestCleanPatternPortableAbsolutePaths`，覆盖 `/etc/...`、`C:\...`、`C:/...`、UNC 及非法相对/递归/穿越模式。
+- Windows 交叉构建通过；Windows 实机复验待用户在目标环境执行。
+- 构建产物 SHA-256：
+  - `linux/amd64`：`0fa78c93ccc0a101e54396e8ca9376a6674f2d5ec6b8e50f1b6a5937def38b73`
+  - `linux/arm64`：`9c3e9c26153fcbebbb8e74d869be49c1857c01f4591cf78efbbac16816ea3c00`
+  - `windows/amd64`：`f8dbc3302ca5ec9dc58c6072ea2647f9ebca84887d182727cc05ad8717f50fe2`
+  - `windows/arm64`：`8ed0a604a2c50723ab1ca8fca90f2bb5739dd3edde3860a224579408627f7dc5`

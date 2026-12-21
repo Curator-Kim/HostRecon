@@ -235,3 +235,21 @@ func TestWindowsConfigNamesAndSystemDirs(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanPatternPortableAbsolutePaths(t *testing.T) {
+	for _, pattern := range []string{
+		"/etc/apache2/conf-enabled/*.conf",
+		`C:\ProgramData\App\conf.d\*.conf`,
+		`C:/ProgramData/App/conf.d/*.conf`,
+		`\\server\share\app\*.conf`,
+	} {
+		if _, err := fsutil.CleanPattern(pattern); err != nil {
+			t.Fatalf("pattern %q rejected: %v", pattern, err)
+		}
+	}
+	for _, bad := range []string{"etc/app/*.conf", `C:\ProgramData\**\*.conf`, `C:\ProgramData\..\*.conf`, "/"} {
+		if _, err := fsutil.CleanPattern(bad); err == nil {
+			t.Fatalf("bad pattern %q accepted", bad)
+		}
+	}
+}

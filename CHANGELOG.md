@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.1 - 2026-12-21
+
+### Fixed
+
+- 修复 Windows 上加载 Linux 内置规则时 `config_patterns "/etc/..."` 被误判为非绝对路径的问题。
+- `fsutil.CleanPattern` 改为跨平台解析：同时接受 Unix `/...`、Windows `C:\...` / `C:/...` 和 UNC 路径。
+- 增加 Unix/Windows/UNC 模式校验与回归测试。
+
 ## v0.3.0 - 2026-12-09
 
 ### Added
